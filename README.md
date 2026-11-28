@@ -1,0 +1,59 @@
+# Hosaps
+
+**How well do you really know the films you've watched?**
+
+Hosaps is a film quiz built from your own Letterboxd viewing history. Import your export, and Hosaps matches every film to a canonical record. Later phases add metadata, question generation, solo and multiplayer games.
+
+The full product specification is in [`hosaps prompt.md`](hosaps%20prompt.md).
+
+## Status
+
+| Phase | Scope | State |
+|---|---|---|
+| 1. Foundation | Project setup, DuckDB + migrations, player profiles, Letterboxd CSV import, TMDB film matching, collection browsing | **Done** |
+| 2. Metadata | Cast/crew, technical data, images, provenance (TMDB + Wikidata) | Next |
+| 3. Question engine | Deterministic questions, types, difficulty, hints | — |
+| 4. Solo mode | Game flow, scoring, results, stats | — |
+| 5. Multiplayer | Rooms, WebSockets, shared films, competitive/co-op/head-to-head | — |
+| 6. Advanced | AI questions, Film Brain, achievements, daily challenge, Elo | — |
+
+## Quick start
+
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 20+.
+
+```bash
+cp .env.example .env        # then add your TMDB token
+make install
+```
+
+Run the API and the web app in two terminals:
+
+```bash
+make backend                # http://127.0.0.1:8765  (API docs at /docs)
+make frontend               # http://localhost:5173
+```
+
+Open http://localhost:5173, create a player and drop in your Letterboxd export. To get the export: on letterboxd.com, go to **Settings → Data → Export your data**.
+
+No export yet? Select all the files in [`sample_data/letterboxd-sample/`](sample_data/letterboxd-sample) and drop them in together. It's a synthetic 25-film history. It includes a deliberately fictional film, so you can see how unmatched films are handled.
+
+## Tests
+
+```bash
+make test                   # backend pytest + frontend typecheck
+```
+
+The tests cover CSV parsing and validation, ZIP handling, idempotent re-imports, film resolution across players, TMDB matching and duplicate merging, database constraints, the TMDB client (mocked HTTP) and the API end to end. The tests never call the real TMDB.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): components, decisions and trade-offs
+- [Database](docs/DATABASE.md): schema, migrations, backups
+- [API](docs/API.md): endpoints. Interactive docs are at http://127.0.0.1:8765/docs while the backend runs.
+- [Environment variables](.env.example)
+
+## Data sources and attribution
+
+- **Letterboxd:** the player's own data export only. Letterboxd's API is restricted to approved partners, and scraping is against its terms, so Hosaps doesn't use either.
+- **TMDB:** film matching, titles and posters. *This product uses the TMDB API but is not endorsed or certified by TMDB.* The TMDB API is free for non-commercial use.
+- **Wikidata (CC0)** and **IMDb non-commercial datasets** are planned for Phase 2. See the architecture doc.

@@ -1,0 +1,92 @@
+from tests.conftest import sample_zip
+
+
+def create_user(client, name="Ana"):
+    r = client.post("/api/users", json={"display_name": name})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_health_and_config_hide_secrets(client):
+    assert client.get("/api/health").json() == {"status": "ok"}
+    cfg = client.get("/api/config").json()
+    assert cfg["tmdb_configured"] is True
+    assert "test" not in str(cfg)
+
+
+def test_user_crud(client):
+    uid = create_user(client, "  Ana   María ")
+    assert client.get(f"/api/users/{uid}").json()["display_name"] == "Ana María"
+    assert client.post("/api/users", json={"display_name": "Ana María"}).status_code == 409
+    assert client.post("/api/users", json={"display_name": "   "}).status_code == 422
+    assert client.get("/api/users/999").status_code == 404
+
+
+def test_import_zip_then_browse_and_match(client):
+    uid = create_user(client)
+    r = client.post(f"/api/users/{uid}/imports", files=[("files", ("export.zip", sample_zip(), "application/zip"))])
+    assert r.status_code == 201, r.text
+    report = r.json()
+    assert report["status"] == "completed"
+    assert report["summary"]["films_in_export"] == 25
+    assert report["match_counts"] == {"pending": 25}
+
+    profile = client.get(f"/api/users/{uid}").json()
+    assert profile["stats"]["watched"] == 25 and profile["stats"]["reviewed"] == 3
+    assert profile["letterboxd"]["username"] == "hosaps_sample"
+
+    page = client.get(f"/api/users/{uid}/films", params={"sort": "title", "limit": 5}).json()
+    assert page["total"] == 25 and len(page["items"]) == 5
+    assert page["items"][0]["title"] == "2001: A Space Odyssey"
+    assert client.get(f"/api/users/{uid}/films", params={"filter": "reviewed"}).json()["total"] == 3
+    assert client.get(f"/api/users/{uid}/films", params={"q": "solar"}).json()["total"] == 1
+    assert client.get(f"/api/users/{uid}/films", params={"decade": 1970}).json()["total"] == 6
+    assert client.get(f"/api/users/{uid}/films", params={"filter": "bogus"}).status_code == 422
+
+    # Run matching synchronously with the fake provider.
+    state = client.app.state.hosaps
+    state.matcher.run()
+    status = client.get("/api/matching/status", params={"user_id": uid}).json()
+    assert status["counts"]["matched"] == 4
+
+    stalker = client.get(f"/api/users/{uid}/films", params={"q": "Stalker"}).json()["items"][0]
+    film = client.get(f"/api/films/{stalker['id']}", params={"user_id": uid}).json()
+    assert film["original_title"] == "Сталкер"
+    assert {e["source"] for e in film["external_ids"]} == {"letterboxd", "tmdb"}
+    assert len(film["mine"]["diary"]) == 2 and film["mine"]["reviews"]
+
+    # Manual match of an unmatched film.
+    godfather = client.get(f"/api/users/{uid}/films", params={"q": "Godfather"}).json()["items"][0]
+    assert godfather["match_status"] == "unmatched"
+    state.matcher._provider_factory().films.append(__import__("tests.conftest", fromlist=["cand"]).cand(238, "The Godfather", 1972))
+    r = client.post(f"/api/films/{godfather['id']}/match", json={"action": "match", "tmdb_id": 238})
+    assert r.status_code == 200 and r.json()["match_status"] == "manual"
+    r = client.post(f"/api/films/{godfather['id']}/match", json={"action": "unmatch"})
+    assert r.json()["match_status"] == "unmatched" and r.json()["poster_path"] is None
+    assert {e["source"] for e in r.json()["external_ids"]} == {"letterboxd"}
+    r = client.post(f"/api/films/{godfather['id']}/match", json={"action": "ignore"})
+    assert r.json()["match_status"] == "ignored"
+
+
+def test_reimport_via_api_does_not_duplicate(client):
+    uid = create_user(client)
+    for _ in range(2):
+        client.post(f"/api/users/{uid}/imports", files=[("files", ("export.zip", sample_zip(), "application/zip"))])
+    assert client.get(f"/api/users/{uid}/films").json()["total"] == 25
+    imports = client.get(f"/api/users/{uid}/imports").json()
+    assert len(imports) == 2 and imports[0]["summary"]["new_films"] == 0
+
+
+def test_bad_upload_is_rejected_and_recorded(client):
+    uid = create_user(client)
+    r = client.post(f"/api/users/{uid}/imports", files=[("files", ("x.txt", b"hello", "text/plain"))])
+    assert r.status_code == 422
+    [imp] = client.get(f"/api/users/{uid}/imports").json()
+    assert imp["status"] == "failed"
+
+
+def test_upload_size_limit(client):
+    uid = create_user(client)
+    client.app.state.hosaps.settings.max_upload_bytes = 10
+    r = client.post(f"/api/users/{uid}/imports", files=[("files", ("w.csv", b"Date,Name,Year\n" * 5, "text/csv"))])
+    assert r.status_code == 413

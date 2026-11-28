@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+/* Hosaps palette: projection-booth dark, warm paper text, one brass accent. */
+@theme {
+  --color-ink: #0c0b0a;
+  --color-ink-2: #141311;
+  --color-ink-3: #1d1b18;
+  --color-line: #2c2924;
+  --color-paper: #ece6da;
+  --color-paper-2: #b9b1a3;
+  --color-paper-3: #7f786c;
+  --color-brass: #d9a441;
+  --color-brass-2: #f0c46a;
+  --color-ok: #8fb573;
+  --color-warn: #d9a441;
+  --color-bad: #d0674f;
+
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Film-grain vignette behind everything — subtle. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% -10%, rgb(217 164 65 / 0.07), transparent 60%);
+  z-index: -1;
+}
+
+.eyebrow {
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-paper-3);
+  font-weight: 600;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.rise {
+  animation: rise 0.35s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise { animation: none; }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brass);
+  outline-offset: 2px;
+}

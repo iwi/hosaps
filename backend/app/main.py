@@ -1,0 +1,64 @@
+"""Hosaps API entry point. Run with: `uv run uvicorn app.main:app --reload` (single process)."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api import films, imports, users
+from app.api.deps import AppState
+from app.config import Settings, get_settings
+from app.db import Database
+from app.matching.service import MatchingRunner
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+
+def create_app(settings: Settings | None = None, provider_factory=None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        db = Database(settings.database_path)
+        db.migrate()
+        state = AppState(settings=settings, db=db, matcher=None,  # type: ignore[arg-type]
+                         provider_factory=provider_factory)
+        state.matcher = MatchingRunner(db, state.provider)
+        app.state.hosaps = state
+        # Resume matching interrupted by a restart.
+        if settings.auto_match and settings.tmdb_configured:
+            pending = db.cursor().execute(
+                "SELECT count(*) FROM films WHERE match_status = 'pending'"
+            ).fetchone()[0]
+            if pending:
+                state.matcher.start()
+        yield
+        db.close()
+
+    app = FastAPI(title="Hosaps API", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"]
+    )
+
+    @app.get("/api/health", tags=["meta"])
+    def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/api/config", tags=["meta"])
+    def public_config() -> dict:
+        """Non-secret settings the frontend needs."""
+        return {
+            "tmdb_configured": settings.tmdb_configured,
+            "tmdb_image_base_url": settings.tmdb_image_base_url,
+        }
+
+    app.include_router(users.router)
+    app.include_router(imports.router)
+    app.include_router(films.router)
+    return app
+
+
+app = create_app()

@@ -1,0 +1,32 @@
+import { Navigate, Route, Routes } from "react-router";
+import Layout from "./components/Layout";
+import { usePlayer } from "./lib/player";
+import CollectionPage from "./pages/CollectionPage";
+import DashboardPage from "./pages/DashboardPage";
+import FilmPage from "./pages/FilmPage";
+import ImportPage from "./pages/ImportPage";
+import PlayersPage from "./pages/PlayersPage";
+import ReviewMatchesPage from "./pages/ReviewMatchesPage";
+
+export default function App() {
+  const { playerId } = usePlayer();
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/players" element={<PlayersPage />} />
+        {playerId === null ? (
+          <Route path="*" element={<Navigate to="/players" replace />} />
+        ) : (
+          <>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/import" element={<ImportPage />} />
+            <Route path="/films" element={<CollectionPage />} />
+            <Route path="/films/:filmId" element={<FilmPage />} />
+            <Route path="/review" element={<ReviewMatchesPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </>
+        )}
+      </Route>
+    </Routes>
+  );
+}

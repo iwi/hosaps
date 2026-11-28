@@ -1,1 +1,13 @@
 *.csv
+!backend/tests/fixtures/**/*.csv
+!sample_data/**/*.csv
+.env
+data/
+*.duckdb
+*.duckdb.wal
+__pycache__/
+.venv/
+.pytest_cache/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
