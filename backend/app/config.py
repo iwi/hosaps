@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # Fetch cast, crew, facts and images for matched films automatically.
     auto_enrich: bool = True
 
+    # Regenerate and re-verify questions automatically after metadata is fetched.
+    auto_questions: bool = True
+
     # Upload limits for Letterboxd imports.
     max_upload_bytes: int = 25 * 1024 * 1024
     max_unzipped_bytes: int = 100 * 1024 * 1024

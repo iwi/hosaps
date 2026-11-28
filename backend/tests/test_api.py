@@ -193,3 +193,43 @@ def test_metadata_people_and_enrichment(client, fake_provider, fake_facts):
     assert client.post(f"/api/films/{stalker}/metadata/refresh").status_code == 202
     godfather = client.get(f"/api/users/{uid}/films", params={"q": "Godfather"}).json()["items"][0]["id"]
     assert client.post(f"/api/films/{godfather}/metadata/refresh").status_code == 409
+
+
+def test_quiz_api(client):
+    from app.questions.engine import generate
+    from tests.quiz_fixtures import build
+
+    uid = create_user(client)
+    state = client.app.state.hosaps
+    build(state.db, uid)
+    generate(state.db)
+
+    cfg = client.get("/api/questions/config").json()
+    assert {"easy", "expert"} <= set(cfg["difficulties"]) and cfg["scoring"]["base_points"]["expert"] == 500
+    stats = client.get("/api/question-bank/stats", params={"user_id": uid}).json()
+    assert stats["total"] > 50 and stats["playable_for_user"]["total"] > 0
+
+    quiz = client.post(f"/api/users/{uid}/quiz", json={"count": 6, "seed": 4}).json()
+    assert len(quiz["questions"]) == 6
+    assert client.post(f"/api/users/{uid}/quiz", json={"categories": ["nope"]}).status_code == 422
+
+    free = client.post(f"/api/users/{uid}/quiz", json={"count": 1, "types": ["free_text"], "seed": 1}).json()["questions"][0]
+    hints = client.get(f"/api/questions/{free['id']}/hints", params={"upto": 2}).json()
+    assert 1 <= len(hints) <= 2 and "text" in hints[0]
+    full = client.get(f"/api/questions/{free['id']}").json()
+    accepted = full["correct_answer"]["accepted"][0]
+    r = client.post(f"/api/questions/{free['id']}/answer",
+                    json={"user_id": uid, "response": {"text": accepted.upper()}, "hints_used": 0}).json()
+    assert r["correct"] and r["points"] == free["points"] and r["correct_text"]
+    bad = client.post(f"/api/questions/{free['id']}/answer", json={"user_id": uid, "response": {"option": "a"}})
+    assert bad.status_code == 200 and bad.json()["correct"] is False  # empty text is simply wrong
+
+    order_q = client.post(f"/api/users/{uid}/quiz", json={"count": 1, "types": ["ordering"]}).json()["questions"][0]
+    assert client.post(f"/api/questions/{order_q['id']}/answer",
+                       json={"user_id": uid, "response": {"order": ["a"]}}).status_code == 422
+
+    assert client.post(f"/api/questions/{free['id']}/flag", json={"user_id": uid, "reason": "incorrect"}).status_code == 201
+    listed = client.get("/api/questions", params={"status": "flagged"}).json()
+    assert listed["total"] == 1 and listed["items"][0]["open_flags"] == 1
+    assert client.post(f"/api/questions/{free['id']}/review", json={"action": "retire"}).json()["verification_status"] == "retired"
+    assert client.get("/api/questions/999999").status_code == 404

@@ -92,7 +92,7 @@ def fake_facts():
 
 @pytest.fixture
 def client(fake_provider, fake_facts) -> TestClient:
-    settings = Settings(database_path=":memory:", tmdb_api_token="test", auto_match=False, auto_enrich=False, _env_file=None)
+    settings = Settings(database_path=":memory:", tmdb_api_token="test", auto_match=False, auto_enrich=False, auto_questions=False, _env_file=None)
     app = create_app(settings, provider_factory=lambda: fake_provider, facts_factory=lambda: fake_facts)
     with TestClient(app) as c:
         yield c

@@ -9,7 +9,7 @@
      importers/    Letterboxd export → validated rows → DB
      matching/     (title, year) → canonical TMDB film
      metadata/     providers behind interfaces (TMDB, Wikidata), storage, background enrichment
-     questions/    (Phase 3) question generation & verification
+     questions/    question templates, generation, verification, selection, answer checking
      game/         (Phase 4–5) game engine, scoring, rooms
      db/           DuckDB connection, migrations, backups
      ▼
@@ -46,6 +46,19 @@
 - **Provenance:** every fact keeps its source, a link to check it, its retrieval time and a confidence score. Missing information stays missing, and nothing is inferred.
 - **Not used yet:** MusicBrainz (soundtrack and song data; its film coverage is thin) and the IMDb non-commercial datasets (bulk credits and alternative titles), which add little now that TMDB credits are in.
 
+**The question engine is deterministic.** Questions are written from stored metadata by small templates (`questions/templates/`), never invented.
+- **Templates (29):** single-film ones (director, screenwriter, composer, cinematographer, editor, who played a character, which character an actor played, release year, runtime, colour, aspect ratio, film format, filming and story locations, source work, awards won or lost, which film won an award, production country, tagline, stills, textless posters, actor photos) and collection ones built from each player's films (odd one out, the actor in all three films, chronological order, a director's films in order, match films to directors).
+- **Categories and types:** templates declare one of 9 categories (Cast & Crew, Music & Sound, Production, Technical, Cinematography, Awards & Reception, Connections, Posters & Images, Firsts & Lasts) and one of 9 types (multiple choice, true/false, free text, image, ordering, matching, closest wins, odd one out, connection). Story, Quotes and Behind the Scenes need text sources and arrive with the Phase 6 AI questions. Audio identification is deferred, as agreed.
+- **Plausible but safe wrong answers:** an actor question's wrong options are other actors from the same film; crew options are people with the same job on films from a similar era; film options come from a similar era, or deliberately far from the year when the year decides the answer. Each wrong option is recorded as evidence that must stay false.
+- **Reproducible:** each template seeds its randomness with the question's key, so the same data always yields the same question.
+- **Verification** is described in the database doc. Questions below 0.7 confidence (unreferenced Wikidata facts used for "didn't win" questions, for example) are kept for manual review and never served.
+- **Free-text answers** are matched leniently (`questions/text.py`): accents, case, punctuation, articles and titles are ignored, small typos are tolerated, "Last, First" works, nicknames count, and a surname alone is accepted when it identifies one person unambiguously.
+- **Difficulty** is two-layered. The stored level reflects obscurity (a director is easy, an editor expert, a fifth-billed actor hard). For each player it then shifts by at most one level: easier for films they rated 4.5★ or more, liked, rewatched or reviewed, or in a category where they score 80%+; harder for films last seen over 8 years ago, or a category where they score 35% or less.
+- **Selection** prefers the requested difficulty (then the nearest), unseen questions, no film twice, a spread of categories, and at most a quarter of a quiz from any one template.
+- **Hints** are progressive and template-specific (initials, another film by the same person, the decade, a range, striking out two wrong options). Each costs 25% of the points, up to 75%.
+- **Scoring** (`questions/scoring.py`) is configurable: easy 100, medium 200, hard 300, expert 500, times partial credit, minus hint penalties. Speed and streak bonuses are defined for Phase 4 games.
+- **Runs automatically:** after metadata fetching finishes, and at startup, the bank is re-verified and new questions are written in the background. A first run over about 1,350 films writes around 46,000 questions in about 40 seconds; later runs take about 15 seconds.
+
 **No passwords yet.** Players are profiles. The frontend remembers the selected player in `localStorage`. Room codes plus per-player tokens arrive with multiplayer. Real authentication will be designed if Hosaps is ever hosted publicly.
 
 ## Repository layout
@@ -68,5 +81,6 @@ data/               DuckDB file and backups (git-ignored)
 - **Letterboxd sync is manual:** players re-upload a fresh export to update their history.
 - **Films not on TMDB can't be enriched:** some shorts and obscure works fall in this group. Players can skip them, and they'll be excluded from question generation.
 - **Metadata quality varies:** fame drives coverage. Classics have awards and technical facts; obscure films may have only TMDB credits. Wikidata facts without references score lower so later phases can prefer well-sourced facts.
+- **Practice quizzes aren't saved as games yet:** answers are recorded per question (for statistics and question performance), but games, results history and bonuses arrive in Phase 4.
 - **Story, quotes, trivia and soundtracks aren't in the database yet:** no reliable structured source covers them. They are planned for the Phase 6 AI questions, grounded in fetched source text.
 - **Docker isn't tested yet:** the app is Docker-compatible (one process plus a data volume), but Docker isn't installed on the development machine.

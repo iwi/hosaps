@@ -22,15 +22,17 @@ export default function Layout() {
   return (
     <div className="min-h-dvh flex flex-col">
       <header className="border-b border-line/70 bg-ink/80 backdrop-blur sticky top-0 z-20">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center gap-6">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 h-14 flex items-center gap-4 sm:gap-6">
           <NavLink to="/" className="font-display text-xl tracking-tight text-paper flex items-center gap-2">
             <span className="inline-block size-2 rounded-full bg-brass" aria-hidden />
             Hosaps
           </NavLink>
           {playerId !== null && (
-            <nav className="flex gap-4 sm:gap-6 overflow-x-auto">
-              <NavLink to="/" end className={navClass}>Home</NavLink>
+            <nav className="flex gap-3 sm:gap-6 overflow-x-auto min-w-0">
+              <NavLink to="/" end className={(s) => `${navClass(s)} hidden sm:block`}>Home</NavLink>
+              <NavLink to="/play" className={navClass}>Play</NavLink>
               <NavLink to="/films" className={navClass}>Films</NavLink>
+              <NavLink to="/questions" className={navClass}>Questions</NavLink>
               <NavLink to="/import" className={navClass}>Import</NavLink>
             </nav>
           )}

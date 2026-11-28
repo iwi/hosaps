@@ -61,3 +61,28 @@ Each fact looks like:
  "qualifiers": {"year": 2018}, "source": "wikidata",
  "source_url": "https://www.wikidata.org/wiki/Q…#P166", "confidence": 0.85, "retrieved_at": "…"}
 ```
+
+## Questions and quizzes
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/questions/config` | Categories, question types, difficulty levels and the scoring rules |
+| POST | `/api/users/{id}/quiz` | A personalised set of questions. Body: `count` (1–50), `categories`, `difficulty` (global, or null for mixed), `category_difficulty` (per category), `types`, `seed`. Answers are never included. Each question has its personal `difficulty`, `points` and `hint_count` |
+| GET | `/api/questions/{id}/hints?upto=n` | The first *n* hints, weakest first. A hint may include `eliminate` (option ids to strike out) |
+| POST | `/api/questions/{id}/answer` | `{"user_id": 1, "response": …, "hints_used": 0}`. Checks, scores and records the answer, then reveals the correct answer, explanation, extra info, sources and films |
+| POST | `/api/questions/{id}/flag` | `{"user_id": 1, "reason": "incorrect" \| "ambiguous" \| "too_obscure" \| "other", "note": "…"}`. Takes the question out of play until reviewed |
+| POST | `/api/questions/{id}/review` | `{"action": "approve" \| "retire"}`. Manual review; resolves open flags |
+| GET | `/api/questions/{id}` | Full record including answer, evidence, hints, flags (for review, not for play) |
+| GET | `/api/questions?status=&category=&template=&film_id=&q=` | Browse the bank (flagged and needs-review first) |
+| GET | `/api/question-bank/stats?user_id=` | Counts by status, category, type, difficulty and template; questions playable by the player; generator state |
+| POST | `/api/question-bank/generate` | Re-verify the bank and generate questions for new metadata (background) |
+
+Response shapes by question type:
+
+| Type | `response` | Credit |
+|---|---|---|
+| `multiple_choice`, `true_false`, `image`, `odd_one_out`, `connection` | `{"option": "b"}` | 1 or 0 |
+| `free_text` | `{"text": "tarkovsky"}` | 1 or 0, with lenient matching |
+| `ordering` | `{"order": ["c", "a", "d", "b"]}` | share of items in the right place |
+| `matching` | `{"pairs": {"f0": "c", "f1": "a", …}}` | share of correct pairs |
+| `closest` | `{"value": 162}` | 1 within tolerance, then falling linearly to 0 |

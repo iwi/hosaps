@@ -46,7 +46,7 @@ export default function DashboardPage() {
           <Stat label="Films watched" value={s.watched.toLocaleString()} hint={`${s.diary_entries ?? 0} diary entries`} />
           <Stat label="Rated" value={s.rated.toLocaleString()} hint={s.average_rating ? `average ${Number(s.average_rating).toFixed(1)}★` : undefined} />
           <Stat label="Reviewed" value={s.reviewed} hint={`${s.rewatched} rewatched`} />
-          <Stat label="Quiz-ready" value={s.matched.toLocaleString()} hint="matched to TMDB" />
+          <Stat label="Quiz-ready" value={s.matched.toLocaleString()} hint="films matched to TMDB" />
         </div>
       </section>
 
@@ -88,11 +88,14 @@ export default function DashboardPage() {
       )}
 
       <section className="border border-line rounded-sm p-6 bg-ink-2 max-w-2xl">
-        <p className="eyebrow mb-2">Coming soon</p>
-        <h2 className="font-display text-2xl font-light">The quiz</h2>
+        <p className="eyebrow mb-2">The quiz</p>
+        <h2 className="font-display text-2xl font-light">How well do you know them?</h2>
         <p className="text-paper-2 text-sm mt-2">
-          Hosaps now knows the cast, crew, awards and production details of your films. Next, it turns them into questions.
+          Questions about the cast, crew, awards, places and images of the films you've watched, tuned to how well you know each one.
         </p>
+        <Link to="/play" className="inline-block mt-5 bg-brass text-ink px-5 py-2.5 rounded-sm font-medium hover:bg-brass-2">
+          Start a quiz
+        </Link>
       </section>
     </div>
   );

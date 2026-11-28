@@ -13,6 +13,7 @@ from app.metadata.providers.base import FilmSearchProvider
 from app.metadata.providers.tmdb import TmdbClient
 from app.metadata.providers.wikidata import WikidataClient
 from app.metadata.service import EnrichmentRunner
+from app.questions.engine import QuestionRunner
 
 
 def close_provider(provider: object) -> None:
@@ -29,6 +30,7 @@ class AppState:
     provider_factory: Callable[[], FilmSearchProvider] | None = None
     facts_factory: Callable[[], FactsProvider] | None = None
     enricher: EnrichmentRunner | None = None
+    questions: QuestionRunner | None = None
 
     def provider(self) -> FilmSearchProvider:
         """The film search provider (TMDB in production, a fake in tests)."""
@@ -42,6 +44,12 @@ class AppState:
             return self.facts_factory()
         s = self.settings
         return WikidataClient(api_url=s.wikidata_api_url, min_interval=s.wikidata_min_interval)
+
+    def start_questions(self) -> bool:
+        """Regenerate the question bank after metadata changes (respects AUTO_QUESTIONS)."""
+        if self.questions is None or not self.settings.auto_questions:
+            return False
+        return self.questions.start()
 
     def start_enrichment(self, automatic: bool = True) -> bool:
         """Start fetching metadata. Automatic triggers respect AUTO_ENRICH."""

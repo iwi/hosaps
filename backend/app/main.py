@@ -8,12 +8,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import films, imports, metadata, users
+from app.api import films, imports, metadata, questions, users
 from app.api.deps import AppState
 from app.config import Settings, get_settings
 from app.db import Database
 from app.matching.service import MatchingRunner
 from app.metadata.service import EnrichmentRunner
+from app.questions.engine import QuestionRunner
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -27,8 +28,10 @@ def create_app(settings: Settings | None = None, provider_factory=None, facts_fa
         db.migrate()
         state = AppState(settings=settings, db=db, matcher=None,  # type: ignore[arg-type]
                          provider_factory=provider_factory, facts_factory=facts_factory)
+        state.questions = QuestionRunner(db)
         state.enricher = EnrichmentRunner(
-            db, state.details_provider, state.facts_provider if settings.wikidata_enabled else None
+            db, state.details_provider, state.facts_provider if settings.wikidata_enabled else None,
+            on_finish=state.start_questions,
         )
         state.matcher = MatchingRunner(
             db, state.provider, on_finish=state.start_enrichment
@@ -41,11 +44,13 @@ def create_app(settings: Settings | None = None, provider_factory=None, facts_fa
             ).fetchone()[0]
             if pending and settings.auto_match:
                 state.matcher.start()
-            else:
-                state.start_enrichment()
+            elif not state.start_enrichment():
+                # Nothing to fetch: still re-verify the bank and fill any gaps.
+                state.start_questions()
         yield
         state.matcher.stop()
         state.enricher.stop()
+        state.questions.stop()
         db.close()
 
     app = FastAPI(title="Hosaps API", version="0.1.0", lifespan=lifespan)
@@ -69,6 +74,7 @@ def create_app(settings: Settings | None = None, provider_factory=None, facts_fa
     app.include_router(imports.router)
     app.include_router(films.router)
     app.include_router(metadata.router)
+    app.include_router(questions.router)
     return app
 
 

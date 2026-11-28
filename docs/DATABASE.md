@@ -23,7 +23,7 @@ To restore, run `IMPORT DATABASE 'data/backups/<timestamp>'` in the DuckDB CLI a
 
 ## Schema (Phase 1)
 
-Migrations so far: `0001_foundation`, `0002_tmdb_tv` (adds the `tmdb_tv` metadata source), `0003_metadata` (people, credits, facts, images, enrichment state).
+Migrations so far: `0001_foundation`, `0002_tmdb_tv` (adds the `tmdb_tv` metadata source), `0003_metadata` (people, credits, facts, images, enrichment state), `0004_questions` (question bank, attempts, flags).
 
 ```
 users ─┬─ letterboxd_accounts (1:1)
@@ -97,9 +97,33 @@ The **`film_metadata_coverage`** view counts, per matched film, its directors, c
 
 **Refreshing:** fetching a film again replaces its rows for that source in one transaction. Re-matching or unlinking a film deletes all of its metadata, and the enrichment runner fetches the new match.
 
+## Schema (Phase 3: questions)
+
+```
+questions ─┬─ question_films ── films
+           ├─ question_answers   (correct / accepted / distractor texts)
+           ├─ question_sources   (where to check the answer)
+           ├─ question_attempts ── users
+           └─ question_flags    ── users
+```
+
+| Table | Purpose | Key |
+|---|---|---|
+| `questions` | **One canonical question**, shared by all players: template, category, type, base difficulty, prompt, `payload` (what the player sees: options, image, items…), `answer` (private), explanation, extra info, progressive `hints`, `evidence` (the facts the answer depends on), `confidence`, `verification_status`, usage counters, creation and last-verification times | `id`; `dedupe_key` unique |
+| `question_films` | The film(s) a question is about. A player only gets questions whose films are all in their collection | (`question_id`, `film_id`) |
+| `question_answers` | The correct answer, other acceptable answers, and wrong options, as text | indexed on `question_id` |
+| `question_sources` | Source name, link and description for checking the answer | indexed on `question_id` |
+| `question_attempts` | Every answer given: response, correct, credit (partial for ordering/matching/closest), the difficulty as the player experienced it, hints used, points | `id` |
+| `question_flags` | Players' reports (incorrect, ambiguous, too obscure, other) and their resolution | `id` |
+
+**Verification statuses:** `verified` (all evidence holds and confidence ≥ 0.7: playable), `approved` (playable after manual review, whatever the confidence), `needs_review` (confidence below 0.7: kept, never served), `flagged` (reported by a player: out of play until reviewed), `retired` (evidence no longer holds, or retired by a reviewer).
+
+**Evidence** is a list such as `{"kind": "credit", "film_id": 12, "person_id": 3113, "job": "Director"}`, `{"kind": "fact", "film_id": 12, "fact_type": "color", "value": "black-and-white"}` or `{"kind": "film", "film_id": 12, "field": "year", "value": "1979"}`. Items with `"absent": true` must *not* exist: a wrong option must not secretly be right, an award "not won" must still be absent. Every new question is checked before it is stored, and the whole bank is re-checked whenever metadata changes; a question whose evidence fails is retired, and the next generation writes a corrected version under a versioned key (`colour:12#v2`).
+
+**Deduplication:** `dedupe_key` is the template plus its subject (`director:12`, `actor_for_character:12:3113`, `odd_one_out:Director:3113`), so regenerating never duplicates a question, and usage statistics accumulate on one row.
+
 ### Coming in later phases
 
 These tables follow the specification's entity list:
-- **Phase 3 (questions):** `questions`, `question_answers`, `question_sources`.
 - **Phases 4–5 (games):** `games`, `game_players`, `game_questions`, `player_answers`, `game_events` (append-only), `multiplayer_rooms`.
 - **Phase 6:** `player_statistics`, `achievements`, `player_achievements`.

@@ -2,7 +2,7 @@
 
 **How well do you really know the films you've watched?**
 
-Hosaps is a film quiz built from your own Letterboxd viewing history. Import your export, and Hosaps matches every film to a canonical record, then gathers its cast, crew, technical details, awards and images, recording where each fact came from. Later phases add question generation, solo and multiplayer games.
+Hosaps is a film quiz built from your own Letterboxd viewing history. Import your export, and Hosaps matches every film to a canonical record, then gathers its cast, crew, technical details, awards and images, recording where each fact came from. From that it writes tens of thousands of verified quiz questions, personalised to how well you know each film. Later phases add saved games, statistics and multiplayer.
 
 The full product specification is in [`hosaps prompt.md`](hosaps%20prompt.md).
 
@@ -12,8 +12,8 @@ The full product specification is in [`hosaps prompt.md`](hosaps%20prompt.md).
 |---|---|---|
 | 1. Foundation | Project setup, DuckDB + migrations, player profiles, Letterboxd CSV import, TMDB film matching, collection browsing | **Done** |
 | 2. Metadata | Cast/crew, technical data, awards, images, provenance (TMDB + Wikidata) | **Done** |
-| 3. Question engine | Deterministic questions, types, difficulty, hints | Next |
-| 4. Solo mode | Game flow, scoring, results, stats | — |
+| 3. Question engine | Deterministic questions, 9 categories, 9 types, verification, personalised difficulty, hints, practice quiz | **Done** |
+| 4. Solo mode | Saved games, bonuses, results, stats, history | Next |
 | 5. Multiplayer | Rooms, WebSockets, shared films, competitive/co-op/head-to-head | — |
 | 6. Advanced | AI questions, Film Brain, achievements, daily challenge, Elo | — |
 
@@ -33,7 +33,7 @@ make backend                # http://127.0.0.1:8765  (API docs at /docs)
 make frontend               # http://localhost:5173
 ```
 
-Open http://localhost:5173, create a player and drop in your Letterboxd export. To get the export: on letterboxd.com, go to **Settings → Data → Export your data**.
+Open http://localhost:5173, create a player and drop in your Letterboxd export. Matching, fetching film details and writing questions then run in the background (about 10 minutes for 1,400 films); after that, **Play** starts a quiz. To get the export: on letterboxd.com, go to **Settings → Data → Export your data**.
 
 No export yet? Select all the files in [`sample_data/letterboxd-sample/`](sample_data/letterboxd-sample) and drop them in together. It's a synthetic 25-film history. It includes a deliberately fictional film, so you can see how unmatched films are handled.
 
@@ -43,7 +43,7 @@ No export yet? Select all the files in [`sample_data/letterboxd-sample/`](sample
 make test                   # backend pytest + frontend typecheck
 ```
 
-The tests cover CSV parsing and validation, ZIP handling, idempotent re-imports, film resolution across players, TMDB matching (films and TV series) and duplicate merging, metadata parsing and storage (TMDB details, Wikidata claims, ranks and qualifiers), the enrichment runner, database constraints, the HTTP clients (mocked) and the API end to end. The tests never call TMDB or Wikidata.
+The tests cover CSV parsing and validation, ZIP handling, idempotent re-imports, film resolution across players, TMDB matching (films and TV series) and duplicate merging, metadata parsing and storage (TMDB details, Wikidata claims, ranks and qualifiers), the enrichment runner, question generation and verification (including retirement when facts change), answer matching for every question type, personalised difficulty, scoring, database constraints, the HTTP clients (mocked) and the API end to end. The tests never call TMDB or Wikidata.
 
 ## Documentation
 

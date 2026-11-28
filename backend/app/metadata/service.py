@@ -194,8 +194,11 @@ class EnrichmentRunner:
         db: Database,
         details_factory: Callable[[], FilmDetailsProvider],
         facts_factory: Callable[[], FactsProvider] | None,
+        on_finish: Callable[[], object] | None = None,
     ):
         self._db = db
+        # Called after each run that wasn't stopped, e.g. to regenerate questions.
+        self.on_finish = on_finish
         self._details_factory = details_factory
         self._facts_factory = facts_factory
         self._lock = threading.Lock()
@@ -247,6 +250,8 @@ class EnrichmentRunner:
             _close(details)
             if facts is not None:
                 _close(facts)
+        if self.on_finish is not None and not self._stop.is_set():
+            self.on_finish()
 
     def _tmdb_batch(self, provider: FilmDetailsProvider) -> bool:
         rows = self._db.cursor().execute(PENDING_TMDB, [BATCH]).fetchall()
