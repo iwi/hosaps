@@ -90,3 +90,57 @@ def test_upload_size_limit(client):
     client.app.state.hosaps.settings.max_upload_bytes = 10
     r = client.post(f"/api/users/{uid}/imports", files=[("files", ("w.csv", b"Date,Name,Year\n" * 5, "text/csv"))])
     assert r.status_code == 413
+
+
+def test_search_by_tmdb_id_or_link(client, fake_provider):
+    from tests.conftest import cand
+
+    uid = create_user(client)
+    client.post(f"/api/users/{uid}/imports", files=[("files", ("export.zip", sample_zip(), "application/zip"))])
+    film_id = client.get(f"/api/users/{uid}/films", params={"q": "Godfather"}).json()["items"][0]["id"]
+    fake_provider.films += [cand(238, "The Godfather", 1972), cand(530915, "1917", 2019), cand(1917, "Some Other Film", 1950)]
+    url = f"/api/films/{film_id}/search"
+
+    # A link or prefixed id is looked up directly, with no title search.
+    fake_provider.searches.clear()
+    for q in ("https://www.themoviedb.org/movie/238-the-godfather", "tmdb:238"):
+        r = client.get(url, params={"q": q}).json()
+        assert [(c["external_id"], c["matched_by"]) for c in r] == [("238", "tmdb_id")]
+    assert fake_provider.searches == []
+    assert client.get(url, params={"q": "tmdb:99999"}).status_code == 404
+    assert client.get(url, params={"q": "https://www.themoviedb.org/person/287"}).status_code == 422
+
+    # A bare number is both an id and a possible title; the id hit comes first.
+    r = client.get(url, params={"q": "1917"}).json()
+    assert [(c["external_id"], c["matched_by"]) for c in r] == [("1917", "tmdb_id"), ("530915", "search")]
+
+    # Matching the looked-up id works as before.
+    r = client.post(f"/api/films/{film_id}/match", json={"action": "match", "tmdb_id": 238})
+    assert r.json()["match_status"] == "manual" and r.json()["title"] == "The Godfather"
+
+
+def test_match_to_tv_series(client, fake_provider):
+    from tests.conftest import cand, tv
+
+    uid = create_user(client)
+    client.post(f"/api/users/{uid}/imports", files=[("files", ("export.zip", sample_zip(), "application/zip"))])
+    film_id = client.get(f"/api/users/{uid}/films", params={"q": "Godfather"}).json()["items"][0]["id"]
+    # Same number, different works: TMDB numbers films and TV separately.
+    fake_provider.films += [cand(238, "The Godfather", 1972), tv(238, "The Godfather Saga", 1977)]
+    url = f"/api/films/{film_id}/search"
+
+    r = client.get(url, params={"q": "https://www.themoviedb.org/tv/238-the-godfather-saga"}).json()
+    assert [(c["external_id"], c["media_type"], c["matched_by"]) for c in r] == [("238", "tv", "tmdb_id")]
+    assert client.get(url, params={"q": "tv:99999"}).json()["detail"] == "No TMDB TV series with id 99999"
+
+    # A title search covers films and TV series together.
+    r = client.get(url, params={"q": "The Godfather"}).json()
+    assert {(c["source"], c["external_id"]) for c in r} == {("tmdb", "238"), ("tmdb_tv", "238")}
+    assert r[0]["source"] == "tmdb"  # the exact title ranks first
+
+    # Match to the film, then re-match to the series: the film's TMDB id is replaced.
+    client.post(f"/api/films/{film_id}/match", json={"action": "match", "tmdb_id": 238})
+    film = client.post(f"/api/films/{film_id}/match", json={"action": "match", "tmdb_id": 238, "media_type": "tv"}).json()
+    assert film["media_type"] == "tv" and film["title"] == "The Godfather Saga"
+    tmdb_ids = [(e["source"], e["url"]) for e in film["external_ids"] if e["source"].startswith("tmdb")]
+    assert tmdb_ids == [("tmdb_tv", "https://www.themoviedb.org/tv/238")]

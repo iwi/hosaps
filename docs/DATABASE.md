@@ -23,6 +23,8 @@ To restore, run `IMPORT DATABASE 'data/backups/<timestamp>'` in the DuckDB CLI a
 
 ## Schema (Phase 1)
 
+Migrations so far: `0001_foundation`, `0002_tmdb_tv` (adds the `tmdb_tv` metadata source).
+
 ```
 users ─┬─ letterboxd_accounts (1:1)
        ├─ imports ── import_issues
@@ -38,7 +40,7 @@ users ─┬─ letterboxd_accounts (1:1)
 | `users` | Player profiles | `id`; `display_name` unique |
 | `letterboxd_accounts` | Letterboxd username / join date from `profile.csv` | `user_id` unique |
 | `films` | **One canonical record per film**, shared by all players. Holds the title as imported, the matched display data and the match state | `id` |
-| `film_external_ids` | IDs in other systems: Letterboxd film URI, TMDB id, IMDb id… | (`source`, `external_id`), so an ID always maps to exactly one film |
+| `film_external_ids` | IDs in other systems: Letterboxd film URI, TMDB id, IMDb id… TMDB numbers films and TV series separately, so a film matched to a TV series (some miniseries are films on Letterboxd) uses the source `tmdb_tv` instead of `tmdb` | (`source`, `external_id`), so an ID always maps to exactly one film |
 | `imports` | One row per upload, with a JSON summary | `id` |
 | `import_issues` | Row-level validation errors and warnings per import | `id` |
 | `watched_films` | A player's collection. A film is "watched" when it appears in any export file | (`user_id`, `film_id`) |

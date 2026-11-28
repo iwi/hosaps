@@ -34,7 +34,8 @@
 
 **Matching uses TMDB search.** Letterboxd's catalogue is built on TMDB, so matches are near-perfect. A candidate's score is 70% title similarity (accent- and article-insensitive, against both title and original title) and 30% year proximity (±1 year tolerated for festival vs. release dates).
 - **Auto-accepted:** a score ≥ 0.90 that is clearly ahead of the runner-up, or a tie broken by a 3× popularity lead.
-- **Needs a player:** anything else is marked `ambiguous` or `unmatched` and appears on the *Review matches* screen.
+- **Needs a player:** anything else is marked `ambiguous` or `unmatched` and appears on the *Review matches* screen. There a player can search by title, or paste a TMDB ID or link to pick the exact film.
+- **TV series:** Letterboxd lists some miniseries (*Dekalog*, *Pride and Prejudice* 1995) as films, but TMDB holds them as TV. When no film is a confident match, the matcher also searches TMDB TV, and players can pick a series by hand. TV ids are stored under their own source, `tmdb_tv`, because TMDB's film and TV numbering overlap.
 - **Background run:** matching runs in a background thread after each import and resumes after a restart.
 - **Duplicates:** if two imported titles resolve to the same TMDB film, they are merged into one canonical record.
 

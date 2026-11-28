@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
+
+MediaKind = Literal["movie", "tv"]
 
 
 class ProviderError(RuntimeError):
@@ -14,7 +16,7 @@ class ProviderError(RuntimeError):
 class FilmCandidate:
     """A possible canonical match for a title, as returned by a search provider."""
 
-    source: str  # 'tmdb'
+    source: str  # 'tmdb' (films) or 'tmdb_tv' (TV series: TMDB numbers them separately)
     external_id: str
     title: str
     original_title: str | None
@@ -31,10 +33,14 @@ class FilmCandidate:
 class FilmSearchProvider(Protocol):
     source: str
 
-    def search(self, title: str, year: int | None) -> list[FilmCandidate]:
-        """Candidates for a title. `year` narrows the search when given."""
+    def search(self, title: str, year: int | None, kind: MediaKind = "movie") -> list[FilmCandidate]:
+        """Candidates for a title. `year` narrows the search when given.
+
+        `kind="tv"` searches TV series instead: Letterboxd lists some
+        miniseries (e.g. *Dekalog*) as films, and TMDB holds them as TV.
+        """
         ...
 
-    def get(self, external_id: str) -> FilmCandidate | None:
-        """Fetch one film by the provider's own id."""
+    def get(self, external_id: str, kind: MediaKind = "movie") -> FilmCandidate | None:
+        """Fetch one record by the provider's own id."""
         ...

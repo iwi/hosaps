@@ -30,13 +30,20 @@ export interface FilmCard {
 export interface Candidate {
   source: string; external_id: string; title: string; original_title: string | null; year: number | null;
   poster_path: string | null; overview: string | null; popularity: number; score?: number;
+  /** Set on live lookups: found by TMDB id/link, or by title search. */
+  matched_by?: "tmdb_id" | "search";
 }
+
+/** TMDB numbers films and TV series separately; `source` says which. */
+export const isTv = (c: Pick<Candidate, "source">) => c.source === "tmdb_tv";
 
 export interface FilmDetail {
   id: number; title: string; original_title: string | null; year: number | null; overview: string | null;
   poster_path: string | null; backdrop_path: string | null; original_language: string | null;
   letterboxd_title: string; letterboxd_year: number | null; match_status: MatchStatus;
   match_confidence: number | null; match_note: string | null; match_candidates: Candidate[];
+  /** Which kind of TMDB record the film is matched to, if any. */
+  media_type: "movie" | "tv" | null;
   external_ids: { source: string; external_id: string; url: string | null; retrieved_at: string }[];
   watched_by: { id: number; display_name: string }[];
   mine?: {
@@ -110,7 +117,7 @@ export const api = {
     request<FilmDetail>(`/api/films/${id}${userId ? `?user_id=${userId}` : ""}`),
   searchCandidates: (filmId: number, q: string, year?: number) =>
     request<Candidate[]>(`/api/films/${filmId}/search?${new URLSearchParams({ q, ...(year ? { year: String(year) } : {}) })}`),
-  setMatch: (filmId: number, body: { action: "match" | "ignore" | "unmatch" | "retry"; tmdb_id?: number }) =>
+  setMatch: (filmId: number, body: { action: "match" | "ignore" | "unmatch" | "retry"; tmdb_id?: number; media_type?: "movie" | "tv" }) =>
     request<FilmDetail>(`/api/films/${filmId}/match`, json(body)),
   imports: (userId: number) => request<ImportReport[]>(`/api/users/${userId}/imports`),
   importReport: (id: number) => request<ImportReport>(`/api/imports/${id}`),

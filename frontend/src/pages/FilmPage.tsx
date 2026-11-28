@@ -8,7 +8,7 @@ import { api, posterUrl } from "../lib/api";
 import { formatDate, stars } from "../lib/format";
 import { usePlayer } from "../lib/player";
 
-const SOURCE_LABEL: Record<string, string> = { letterboxd: "Letterboxd", tmdb: "TMDB", imdb: "IMDb", wikidata: "Wikidata" };
+const SOURCE_LABEL: Record<string, string> = { letterboxd: "Letterboxd", tmdb: "TMDB", tmdb_tv: "TMDB", imdb: "IMDb", wikidata: "Wikidata" };
 
 export default function FilmPage() {
   const { filmId } = useParams();
@@ -44,6 +44,7 @@ export default function FilmPage() {
           {f.original_title && f.original_title !== f.title && (
             <p className="font-display italic text-xl text-paper-2 mt-1">{f.original_title}</p>
           )}
+          {f.media_type === "tv" && <p className="eyebrow mt-3">TV series on TMDB</p>}
           {f.overview && <p className="mt-6 text-paper-2 max-w-2xl leading-relaxed">{f.overview}</p>}
 
           {mine?.collection && (

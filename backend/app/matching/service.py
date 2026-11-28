@@ -10,6 +10,10 @@ from dataclasses import asdict
 from app.db import Database
 from app.matching.matcher import decide
 from app.metadata.providers.base import FilmCandidate, FilmSearchProvider, ProviderError
+from app.metadata.providers.tmdb import tmdb_url
+
+# Sources whose ids come from a provider match (and are dropped on re-match or unlink).
+MATCHED_SOURCES = ("tmdb", "tmdb_tv", "imdb")
 
 log = logging.getLogger(__name__)
 
@@ -22,7 +26,14 @@ def match_film(db: Database, provider: FilmSearchProvider, film_id: int) -> str:
     if row is None:
         raise KeyError(film_id)
     title, year = row
-    decision = decide(title, year, provider.search(title, year))
+    candidates = provider.search(title, year)
+    decision = decide(title, year, candidates)
+    if decision.status != "matched":
+        # Letterboxd lists some miniseries as films; TMDB holds them as TV.
+        candidates += provider.search(title, year, kind="tv")
+        decision = decide(title, year, candidates)
+        if decision.status == "matched" and decision.candidate and decision.candidate.source == "tmdb_tv":
+            decision.note = "Matched to a TMDB TV series"
     candidates_json = json.dumps([
         {**_candidate_json(c), "score": s} for c, s in decision.ranked[:5]
     ])
@@ -69,12 +80,15 @@ def apply_match(
             [c.title, c.original_title, c.year, c.overview, c.poster_path, c.backdrop_path,
              c.original_language, status, confidence, note, candidates_json, film_id],
         )
-        # Replace any previous link from this provider (e.g. a manual re-match).
-        tx.execute("DELETE FROM film_external_ids WHERE film_id = ? AND source = ?", [film_id, c.source])
+        # Replace any previous match (e.g. a manual re-match, possibly film -> TV).
+        tx.execute(
+            f"DELETE FROM film_external_ids WHERE film_id = ? AND source IN ({', '.join('?' * len(MATCHED_SOURCES))})",
+            [film_id, *MATCHED_SOURCES],
+        )
         tx.execute(
             """INSERT INTO film_external_ids (source, external_id, film_id, url)
                VALUES (?, ?, ?, ?)""",
-            [c.source, c.external_id, film_id, f"https://www.themoviedb.org/movie/{c.external_id}"],
+            [c.source, c.external_id, film_id, tmdb_url(c.source, c.external_id)],
         )
         if c.extra.get("imdb_id"):
             tx.execute(

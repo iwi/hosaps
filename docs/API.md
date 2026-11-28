@@ -30,9 +30,9 @@ While the backend is running, interactive OpenAPI docs are at http://127.0.0.1:8
 | Method | Path | |
 |---|---|---|
 | GET | `/api/users/{id}/films` | A player's collection. Query parameters are listed below the table |
-| GET | `/api/films/{film_id}?user_id=` | Film detail, external IDs, who watched it, plus the player's diary, rating and reviews when `user_id` is given |
-| GET | `/api/films/{film_id}/search?q=&year=` | Live TMDB search, used for manual matching |
-| POST | `/api/films/{film_id}/match` | `{"action": "match", "tmdb_id": 1398}`, `{"action": "ignore"}`, `{"action": "unmatch"}` (unlinks a wrong match) or `{"action": "retry"}` |
+| GET | `/api/films/{film_id}?user_id=` | Film detail, external IDs, `media_type` (`movie`, `tv` or null when unmatched), who watched it, plus the player's diary, rating and reviews when `user_id` is given |
+| GET | `/api/films/{film_id}/search?q=&year=` | Live TMDB lookup for manual matching. `q` can be a title, a TMDB film or TV link (`themoviedb.org/movie/1398-…`, `themoviedb.org/tv/65942-…`), `tmdb:1398`, `tv:65942`, or a bare film id. A link or prefixed id is looked up directly (404 if it doesn't exist; 422 for person or collection links). A bare number is looked up as a film id *and* searched as a title, because some titles are numbers (*1917*). Title searches cover films and TV series, ranked together. Each result has `matched_by` (`tmdb_id` or `search`) and `media_type` (`movie` or `tv`) |
+| POST | `/api/films/{film_id}/match` | `{"action": "match", "tmdb_id": 1398}` (add `"media_type": "tv"` for a TV series), `{"action": "ignore"}`, `{"action": "unmatch"}` (unlinks a wrong match) or `{"action": "retry"}` |
 | GET | `/api/matching/status?user_id=` | Background matcher state and counts per match status |
 | POST | `/api/matching/run` | Start matching any pending films |
 

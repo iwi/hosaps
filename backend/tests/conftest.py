@@ -27,6 +27,9 @@ def sample_zip(prefix: str = "letterboxd-hosaps_sample-2026-11-28/") -> bytes:
     return buf.getvalue()
 
 
+SOURCES = {"movie": "tmdb", "tv": "tmdb_tv"}
+
+
 class FakeProvider:
     """In-memory stand-in for TMDB."""
 
@@ -36,17 +39,22 @@ class FakeProvider:
         self.films = films or []
         self.searches: list[tuple[str, int | None]] = []
 
-    def search(self, title, year):
-        self.searches.append((title, year))
+    def search(self, title, year, kind="movie"):
+        self.searches.append((title, year) if kind == "movie" else (title, year, kind))
         from app.matching.matcher import title_similarity
-        return [c for c in self.films if max(title_similarity(title, c.title), title_similarity(title, c.original_title)) > 0.5]
+        return [c for c in self.films if c.source == SOURCES[kind]
+                and max(title_similarity(title, c.title), title_similarity(title, c.original_title)) > 0.5]
 
-    def get(self, external_id):
-        return next((c for c in self.films if c.external_id == external_id), None)
+    def get(self, external_id, kind="movie"):
+        return next((c for c in self.films if c.external_id == external_id and c.source == SOURCES[kind]), None)
 
 
 def cand(tmdb_id: int, title: str, year: int | None, original: str | None = None, popularity: float = 10.0, **kw) -> FilmCandidate:
     return FilmCandidate("tmdb", str(tmdb_id), title, original or title, year, popularity=popularity, **kw)
+
+
+def tv(tmdb_id: int, title: str, year: int | None, original: str | None = None, popularity: float = 10.0, **kw) -> FilmCandidate:
+    return FilmCandidate("tmdb_tv", str(tmdb_id), title, original or title, year, popularity=popularity, **kw)
 
 
 @pytest.fixture

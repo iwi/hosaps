@@ -4,7 +4,7 @@ from app.importers.letterboxd import parse_export
 from app.importers.service import persist_export, start_import
 from app.matching.matcher import decide, normalise_title, score, title_similarity
 from app.matching.service import MatchingRunner, apply_match, match_film
-from tests.conftest import FakeProvider, cand
+from tests.conftest import FakeProvider, cand, tv
 
 
 def import_watched(db, user_id, rows: str):
@@ -119,3 +119,23 @@ def test_reimport_after_merge_resolves_to_survivor(db, user_id):
     import_watched(db, user_id, "2020-01-01,Amelie,2001,https://boxd.it/a1\n2020-01-01,Amelie,2001,\n")
     assert db.cursor().execute("SELECT count(*) FROM watched_films").fetchone()[0] == 1
     assert db.cursor().execute("SELECT film_id FROM watched_films").fetchone()[0] == first
+
+
+def test_match_falls_back_to_tv_series(db, user_id):
+    provider = FakeProvider([
+        cand(1, "Dekalog: One", 1988), cand(2, "Dekalog: Two", 1988),
+        tv(65942, "Dekalog", 1989, extra={"imdb_id": "tt0092337"}),
+        cand(593, "Solaris", 1972),
+        tv(9999, "Solaris", 1972),
+    ])
+    import_watched(db, user_id, "2020-01-01,Dekalog,1989,https://boxd.it/d\n2020-01-01,Solaris,1972,https://boxd.it/s\n")
+    assert match_film(db, provider, film_id(db, "Dekalog")) == "matched"
+    row = db.cursor().execute(
+        "SELECT f.match_note, e.external_id, e.url FROM films f JOIN film_external_ids e ON e.film_id = f.id AND e.source = 'tmdb_tv' WHERE f.letterboxd_title = 'Dekalog'"
+    ).fetchone()
+    assert row == ("Matched to a TMDB TV series", "65942", "https://www.themoviedb.org/tv/65942")
+
+    # A confident film match never looks at TV.
+    provider.searches.clear()
+    assert match_film(db, provider, film_id(db, "Solaris")) == "matched"
+    assert provider.searches == [("Solaris", 1972)]
