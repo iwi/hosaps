@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from app.ai.llm import LLM, LLMError, Usage
-from app.ai.plot_questions import PlotQuestion, generate
+from app.ai.plot_questions import Outcome, PlotQuestion, generate, screen
 from app.ai.wikipedia import PlotText, WikipediaClient
 from app.db import Database
 from app.metadata.providers.base import ProviderError
@@ -20,6 +20,9 @@ from app.questions.text import normalise
 
 log = logging.getLogger(__name__)
 CONFIDENCE = 0.8  # Wikipedia's default reliability; every kept question passed the quote and blind checks
+# Questions written in a Claude Code session pass the same code checks but have no separate blind check.
+WRITTEN_CONFIDENCE = 0.75
+WRITTEN_MODEL = "claude-code-session"
 
 
 def pending_films(db: Database, user_id: int, limit: int) -> list[tuple[int, str, str]]:
@@ -41,7 +44,8 @@ def _blank(quote: str, answer: str) -> str:
     return hidden if hidden != quote else ""
 
 
-def to_draft(fid: int, label: str, plot: PlotText, i: int, q: PlotQuestion) -> QuestionDraft:
+def to_draft(fid: int, label: str, plot: PlotText, i: int, q: PlotQuestion,
+             confidence: float = CONFIDENCE) -> QuestionDraft:
     key = f"ai_plot:{fid}:{plot.text_hash}:{i}"
     rng = rng_for(key)
     source = SourceRef("wikipedia", f"Plot of {label} on Wikipedia (CC BY-SA 4.0)",
@@ -49,7 +53,7 @@ def to_draft(fid: int, label: str, plot: PlotText, i: int, q: PlotQuestion) -> Q
     common = dict(
         dedupe_key=key, template="ai_plot", category="story", difficulty=q.difficulty, prompt=q.question,
         explanation=q.explanation, extra_info=f"From the plot summary: “{q.evidence_quote}”", film_ids=[fid],
-        evidence=[Evidence("text", fid, value=plot.text_hash)], sources=[source], confidence=CONFIDENCE,
+        evidence=[Evidence("text", fid, value=plot.text_hash)], sources=[source], confidence=confidence,
         correct_text=q.correct_answer,
     )
     blanked = _blank(q.evidence_quote, q.correct_answer)
@@ -97,24 +101,61 @@ def process_film(db: Database, llm: LLM, wiki: WikipediaClient, fid: int, label:
                           VALUES (?, 'wikipedia', 'plot', '', '', '', '') ON CONFLICT DO NOTHING""", [fid])
         return
     outcome = generate(llm, label, plot.text, per_film)
-    drafts = [to_draft(fid, label, plot, i, q) for i, q in enumerate(outcome.kept)]
-    with db.transaction() as tx:
-        tx.execute(
-            """INSERT INTO film_texts (film_id, source, section, title, url, revision_id, text, text_hash)
-               VALUES (?, 'wikipedia', 'plot', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
-            [fid, plot.title, plot.url, plot.revision_id, plot.text, plot.text_hash])
-        tx.execute(
-            """INSERT INTO ai_generation_log (film_id, model, input_tokens, output_tokens, cost_usd, proposed, kept, rejections)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            [fid, llm.model, outcome.usage.input_tokens, outcome.usage.output_tokens, outcome.usage.cost_usd,
-             outcome.proposed, len(drafts), json.dumps(outcome.rejected)])
-    _insert(db, drafts)
+    drafts = _store(db, fid, label, plot, outcome, llm.model, outcome.kept, CONFIDENCE)
     report.films_done += 1
     report.proposed += outcome.proposed
     report.kept += len(drafts)
     report.usage.add(outcome.usage)
     for k, v in outcome.rejected.items():
         report.rejected[k] = report.rejected.get(k, 0) + v
+
+
+def _store(db: Database, fid: int, label: str, plot: PlotText, outcome: Outcome, model: str,
+           kept: list[PlotQuestion], confidence: float) -> list[QuestionDraft]:
+    """Save the plot text, the generation log row and the kept questions."""
+    drafts = [to_draft(fid, label, plot, i, q, confidence) for i, q in enumerate(kept)]
+    with db.transaction() as tx:
+        tx.execute(
+            """INSERT INTO film_texts (film_id, source, section, title, url, revision_id, text, text_hash)
+               VALUES (?, 'wikipedia', 'plot', ?, ?, ?, ?, ?)
+               ON CONFLICT DO UPDATE SET title = excluded.title, url = excluded.url, revision_id = excluded.revision_id,
+                 text = excluded.text, text_hash = excluded.text_hash, retrieved_at = now()""",
+            [fid, plot.title, plot.url, plot.revision_id, plot.text, plot.text_hash])
+        tx.execute(
+            """INSERT INTO ai_generation_log (film_id, model, input_tokens, output_tokens, cost_usd, proposed, kept, rejections)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            [fid, model, outcome.usage.input_tokens, outcome.usage.output_tokens, outcome.usage.cost_usd,
+             outcome.proposed, len(drafts), json.dumps(outcome.rejected)])
+    _insert(db, drafts)
+    return drafts
+
+
+def film_label(db: Database, fid: int) -> tuple[str, str] | None:
+    """(label, Wikidata id) for a film, or None if it has no Wikidata item."""
+    return db.cursor().execute(
+        """SELECT f.title || COALESCE(' (' || f.year || ')', ''), x.external_id FROM films f
+           JOIN film_external_ids x ON x.film_id = f.id AND x.source = 'wikidata' WHERE f.id = ?""", [fid]).fetchone()
+
+
+def import_written(db: Database, wiki: WikipediaClient, fid: int, questions: list[dict]) -> dict:
+    """Store plot questions written outside the paid pipeline (in a Claude Code session).
+
+    The plot is fetched here, not taken from the caller, and every question goes through the same
+    code checks as the API pipeline: its quote must be in this text and it must be well formed."""
+    found = film_label(db, fid)
+    if found is None:
+        raise ValueError("This film has no Wikidata item, so its Wikipedia plot can't be found")
+    label, qid = found
+    plot = wiki.plot(qid)
+    if plot is None:
+        raise ValueError(f"No usable Wikipedia plot for {label}")
+    outcome = Outcome()
+    results = screen(questions, plot.text, outcome)
+    kept = [q for q, _ in results if q]
+    outcome.kept = kept
+    drafts = _store(db, fid, label, plot, outcome, WRITTEN_MODEL, kept, WRITTEN_CONFIDENCE)
+    return {"film": label, "revision_id": plot.revision_id, "proposed": outcome.proposed, "kept": len(drafts),
+            "results": [{"question": raw["question"], "rejected": reason} for raw, (_, reason) in zip(questions, results)]}
 
 
 class AIQuestionRunner:
@@ -178,8 +219,11 @@ class AIQuestionRunner:
 def totals(db: Database) -> dict:
     row = db.cursor().execute(
         """SELECT count(*), COALESCE(sum(input_tokens), 0), COALESCE(sum(output_tokens), 0),
-                  COALESCE(sum(cost_usd), 0), COALESCE(sum(proposed), 0), COALESCE(sum(kept), 0)
-           FROM ai_generation_log""").fetchone()
+                  COALESCE(sum(cost_usd), 0), COALESCE(sum(proposed), 0), COALESCE(sum(kept), 0),
+                  count(*) FILTER (WHERE model <> ?)
+           FROM ai_generation_log""", [WRITTEN_MODEL]).fetchone()
+    # The estimate only counts paid API runs; free session-written films would pull it towards zero.
+    paid = row[6]
     return {"films": row[0], "input_tokens": row[1], "output_tokens": row[2], "cost_usd": round(row[3], 4),
             "proposed": row[4], "kept": row[5],
-            "avg_cost_per_film": round(row[3] / row[0], 4) if row[0] else None}
+            "avg_cost_per_film": round(row[3] / paid, 4) if paid else None}

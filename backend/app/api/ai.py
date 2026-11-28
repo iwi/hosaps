@@ -5,7 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.ai.service import pending_films, totals
+from app.ai.service import import_written, pending_films, totals
+from app.ai.wikipedia import WikipediaClient
+from app.metadata.providers.base import ProviderError
 from app.api.deps import AppState, get_state, require_user
 
 router = APIRouter(tags=["ai"])
@@ -26,6 +28,44 @@ def run(body: RunRequest, state: AppState = Depends(get_state)) -> dict:
     if not started:
         raise HTTPException(409, "A run is already in progress")
     return {"started": True}
+
+
+class WrittenQuestion(BaseModel):
+    type: str = Field(pattern="^(multiple_choice|true_false|free_text)$")
+    question: str
+    correct_answer: str
+    accepted_answers: list[str] = []
+    wrong_options: list[str] = []
+    evidence_quote: str
+    explanation: str
+    difficulty: str = Field(pattern="^(easy|medium|hard)$")
+
+
+class ImportRequest(BaseModel):
+    film_id: int
+    questions: list[WrittenQuestion] = Field(min_length=1, max_length=20)
+
+
+@router.get("/api/ai-questions/pending")
+def pending(user_id: int, limit: int = 20, state: AppState = Depends(get_state)) -> list[dict]:
+    """The player's films that have no plot questions yet, best-known first."""
+    require_user(state, user_id)
+    return [{"film_id": fid, "label": label, "wikidata_id": qid} for fid, label, qid in pending_films(state.db, user_id, limit)]
+
+
+@router.post("/api/ai-questions/import")
+def import_questions(body: ImportRequest, state: AppState = Depends(get_state)) -> dict:
+    """Store plot questions written in a Claude Code session (no API cost). The plot is fetched here and
+    every question must pass the same quote and structure checks as the API pipeline."""
+    wiki = WikipediaClient()
+    try:
+        return import_written(state.db, wiki, body.film_id, [q.model_dump() for q in body.questions])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ProviderError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    finally:
+        wiki.close()
 
 
 @router.get("/api/ai-questions/status")

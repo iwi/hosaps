@@ -93,3 +93,5 @@ Response shapes by question type:
 |---|---|---|
 | POST | `/api/ai-questions/run` | `{"user_id": 1, "films": 5}`. Writes plot questions for up to that many of the player's films, best-known first, in the background. **Costs API credit.** 409 if a run is in progress |
 | GET | `/api/ai-questions/status?user_id=` | `running`, `current_run` (films done, kept, rejected by reason, cost), `totals` over all runs (including average cost per film), `films_waiting`, `key_configured`, `model`, `last_error` |
+| GET | `/api/ai-questions/pending?user_id=&limit=20` | The player's films that have no plot text yet, best-known first: `film_id`, `label`, `wikidata_id` |
+| POST | `/api/ai-questions/import` | `{"film_id": 1, "questions": [...]}`, in the same shape the API pipeline produces. For questions written in a Claude Code session, at no API cost. The server fetches the Wikipedia plot itself and applies the same quote and structure checks; there is no blind check, so kept questions get confidence 0.75. Returns each question's rejection reason, if any |

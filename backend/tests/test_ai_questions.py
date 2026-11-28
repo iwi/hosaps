@@ -135,3 +135,21 @@ def test_film_without_plot_is_remembered(db, user_id):
     process_film(db, FakeLLM([], honest_checker), FakeWiki(None), ids["Ran"], "Ran (1985)", "Q1", report)
     assert report.no_plot == 1
     assert ids["Ran"] not in {f for f, _, _ in pending_films(db, user_id, 100)}
+
+
+def test_import_written_runs_the_code_checks(db, user_id):
+    from app.ai.service import import_written, pending_films
+
+    ids = build(db, user_id)
+    fid = ids["Stalker"]
+    db.cursor().execute("INSERT INTO film_external_ids (source, external_id, film_id) VALUES ('wikidata', 'Q200437', ?)", [fid])
+    plot = PlotText("Stalker (1979 film)", "https://en.wikipedia.org/wiki/Stalker_(1979_film)", 123, PLOT)
+    bad_options = q("multiple_choice", "Who guides the men?", "Stalker", ["Writer", "Writer"], "A Stalker named Stalker leaves")
+    out = import_written(db, FakeWiki(plot), fid, [GOOD[0], GOOD[3], bad_options])
+    assert out["kept"] == 1 and [r["rejected"] for r in out["results"]] == [None, "quote_not_in_source", "bad_options"]
+    row = db.cursor().execute("SELECT confidence, verification_status FROM questions WHERE template = 'ai_plot'").fetchone()
+    assert row == (0.75, "verified")
+    assert db.cursor().execute("SELECT model, cost_usd FROM ai_generation_log").fetchone() == ("claude-code-session", 0.0)
+    assert fid not in {f for f, _, _ in pending_films(db, user_id, 100)}
+    from app.ai.service import totals
+    assert totals(db)["films"] == 1 and totals(db)["avg_cost_per_film"] is None

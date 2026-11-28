@@ -140,6 +140,23 @@ def structural_problem(q: PlotQuestion) -> str | None:
     return None
 
 
+def screen(raw_questions: list[dict], source: str, out: Outcome) -> list[tuple[PlotQuestion | None, str | None]]:
+    """Code checks for proposed questions: the quote must be in the source and the question well formed.
+
+    Returns (question, None) for each that passes and (None, reason) for each rejected, in order."""
+    results: list[tuple[PlotQuestion | None, str | None]] = []
+    for raw in raw_questions:
+        out.proposed += 1
+        q = PlotQuestion(**{k: raw[k] for k in PlotQuestion.__dataclass_fields__})
+        reason = "quote_not_in_source" if not quote_in_source(q.evidence_quote, source) else structural_problem(q)
+        if reason:
+            out.reject(reason)
+            results.append((None, reason))
+        else:
+            results.append((q, None))
+    return results
+
+
 def _options(q: PlotQuestion, rng: random.Random) -> list[str]:
     if q.type == "true_false":
         return ["True", "False"]
@@ -155,16 +172,7 @@ def generate(llm: LLM, film_label: str, source: str, count: int = 5) -> Outcome:
             "spread across the whole story (beginning, middle and end).")
     data, usage = llm.json(GENERATE_SYSTEM, user, GENERATE_SCHEMA, effort="medium")
     out.usage.add(usage)
-    candidates: list[PlotQuestion] = []
-    for raw in data.get("questions", []):
-        out.proposed += 1
-        q = PlotQuestion(**{k: raw[k] for k in PlotQuestion.__dataclass_fields__})
-        if not quote_in_source(q.evidence_quote, source):
-            out.reject("quote_not_in_source")
-        elif problem := structural_problem(q):
-            out.reject(problem)
-        else:
-            candidates.append(q)
+    candidates = [q for q, _ in screen(data.get("questions", []), source, out) if q]
     if not candidates:
         return out
 
