@@ -185,6 +185,18 @@ export interface QuestionDetail extends BankItem {
   created_at: string; last_verified_at: string;
 }
 
+export interface AIStatus {
+  running: boolean; last_error: string | null; model: string; key_configured: boolean; films_waiting?: number;
+  current_run: {
+    films_requested: number; films_done: number; no_plot: number; proposed: number; kept: number;
+    rejected: Record<string, number>; cost_usd: number; calls: number;
+  } | null;
+  totals: {
+    films: number; input_tokens: number; output_tokens: number; cost_usd: number; proposed: number;
+    kept: number; avg_cost_per_film: number | null;
+  };
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -271,6 +283,9 @@ export const api = {
   },
   bankStats: (userId?: number) => request<BankStats>(`/api/question-bank/stats${userId ? `?user_id=${userId}` : ""}`),
   generateQuestions: () => request<{ started: boolean }>("/api/question-bank/generate", { method: "POST" }),
+  aiStatus: (userId?: number) => request<AIStatus>(`/api/ai-questions/status${userId ? `?user_id=${userId}` : ""}`),
+  runAI: (userId: number, films: number) =>
+    request<{ started: boolean }>("/api/ai-questions/run", json({ user_id: userId, films })),
 };
 
 const IMAGE_BASE = "https://image.tmdb.org/t/p";

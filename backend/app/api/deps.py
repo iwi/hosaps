@@ -14,6 +14,7 @@ from app.metadata.providers.tmdb import TmdbClient
 from app.metadata.providers.wikidata import WikidataClient
 from app.metadata.service import EnrichmentRunner
 from app.questions.engine import QuestionRunner
+from app.ai.service import AIQuestionRunner
 
 
 def close_provider(provider: object) -> None:
@@ -31,6 +32,7 @@ class AppState:
     facts_factory: Callable[[], FactsProvider] | None = None
     enricher: EnrichmentRunner | None = None
     questions: QuestionRunner | None = None
+    ai: AIQuestionRunner | None = None
 
     def provider(self) -> FilmSearchProvider:
         """The film search provider (TMDB in production, a fake in tests)."""

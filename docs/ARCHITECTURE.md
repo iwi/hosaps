@@ -10,6 +10,7 @@
      matching/     (title, year) → canonical TMDB film
      metadata/     providers behind interfaces (TMDB, Wikidata), storage, background enrichment
      questions/    question templates, generation, verification, selection, answer checking
+     ai/           AI plot questions: Wikipedia plot fetcher, Claude client, generate-and-check pipeline
      game/         (Phase 4–5) game engine, scoring, rooms
      db/           DuckDB connection, migrations, backups
      ▼
@@ -47,8 +48,8 @@
 - **Not used yet:** MusicBrainz (soundtrack and song data; its film coverage is thin) and the IMDb non-commercial datasets (bulk credits and alternative titles), which add little now that TMDB credits are in.
 
 **The question engine is deterministic.** Questions are written from stored metadata by small templates (`questions/templates/`), never invented.
-- **Templates (29):** single-film ones (director, screenwriter, composer, cinematographer, editor, who played a character, which character an actor played, release year, runtime, colour, aspect ratio, film format, filming and story locations, source work, awards won or lost, which film won an award, production country, tagline, stills, textless posters, actor photos) and collection ones built from each player's films (odd one out, the actor in all three films, chronological order, a director's films in order, match films to directors).
-- **Categories and types:** templates declare one of 9 categories (Cast & Crew, Music & Sound, Production, Technical, Cinematography, Awards & Reception, Connections, Posters & Images, Firsts & Lasts) and one of 9 types (multiple choice, true/false, free text, image, ordering, matching, closest wins, odd one out, connection). Story, Quotes and Behind the Scenes need text sources and arrive with the Phase 6 AI questions. Audio identification is deferred, as agreed.
+- **Templates (33):** single-film ones (director, screenwriter, composer, cinematographer, editor, who played a character, which character an actor played, release year, runtime, colour, aspect ratio, film format, filming and story locations, source work, awards won or lost, which film won an award, production country, tagline, stills, textless posters, actor photos; and Story & Characters: synopsis with names hidden → film, character → film, which character is in a film, plot keywords → film) and collection ones built from each player's films (odd one out, the actor in all three films, chronological order, a director's films in order, match films to directors).
+- **Categories and types:** templates declare one of 10 categories (Cast & Crew, Story & Characters, Music & Sound, Production, Technical, Cinematography, Awards & Reception, Connections, Posters & Images, Firsts & Lasts) and one of 9 types (multiple choice, true/false, free text, image, ordering, matching, closest wins, odd one out, connection). Quotes and Behind the Scenes need text sources and arrive with later AI work. Audio identification is deferred, as agreed.
 - **Plausible but safe wrong answers:** an actor question's wrong options are other actors from the same film; crew options are people with the same job on films from a similar era; film options come from a similar era, or deliberately far from the year when the year decides the answer. Each wrong option is recorded as evidence that must stay false.
 - **Reproducible:** each template seeds its randomness with the question's key, so the same data always yields the same question.
 - **Verification** is described in the database doc. Questions below 0.7 confidence (unreferenced Wikidata facts used for "didn't win" questions, for example) are kept for manual review and never served.
@@ -58,6 +59,13 @@
 - **Hints** are progressive and template-specific (initials, another film by the same person, the decade, a range, striking out two wrong options). Each costs 25% of the points, up to 75%.
 - **Scoring** (`questions/scoring.py`) is configurable: easy 100, medium 200, hard 300, expert 500, times partial credit, minus hint penalties. Speed and streak bonuses are defined for Phase 4 games.
 - **Runs automatically:** after metadata fetching finishes, and at startup, the bank is re-verified and new questions are written in the background. A first run over about 1,350 films writes around 46,000 questions in about 40 seconds; later runs take about 15 seconds.
+
+**AI plot questions are grounded and double-checked** (`ai/`). Questions about specific events need text, so they're written by Claude from each film's English Wikipedia "Plot" section (fetched through the film's Wikidata item, pinned to the exact revision, CC BY-SA 4.0 and credited with a link).
+- **The model may use only the summary.** Each question must carry a verbatim quote of the passage that answers it.
+- **Code checks the quote** is in the stored text (whitespace and typography aside), and checks options are distinct and the answer isn't in the question.
+- **A second, blind call** answers each question from the passage without being told the answer, and says whether the passage settles it. Only questions where it is certain and agrees are kept.
+- **Kept questions** go into the bank like any other (category Story & Characters, template `ai_plot`, confidence 0.8). Their evidence is the hash of the source text, so if the text changes they are retired.
+- **Cost control:** runs never start by themselves. The Questions page starts a run for 5, 25 or 100 films (best-known films first), shows progress and cost, and every film's token usage and cost are logged in `ai_generation_log`. Model: Claude Opus 5.5, with server-side refusal fallbacks enabled.
 
 **No passwords yet.** Players are profiles. The frontend remembers the selected player in `localStorage`. Room codes plus per-player tokens arrive with multiplayer. Real authentication will be designed if Hosaps is ever hosted publicly.
 

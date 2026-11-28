@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
+import AIQuestionsPanel from "../components/AIQuestionsPanel";
 import { Button, ErrorNote, Loading, PageTitle, Stat } from "../components/ui";
 import { api, type BankItem } from "../lib/api";
 
@@ -127,6 +128,7 @@ export default function QuestionBankPage() {
         </div>
       )}
       {s?.generator.last_error && <ErrorNote error={s.generator.last_error} />}
+      <AIQuestionsPanel />
 
       <div className="flex flex-wrap gap-3 mb-4">
         <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} aria-label="Status"

@@ -20,6 +20,19 @@ FILMS = [
 ]
 
 
+SYNOPSES = {
+    "Stalker": "A guide known as the Stalker leads a Writer and a Professor through the Zone, a forbidden wilderness where a room is said to grant the deepest wishes of anyone who enters.",
+    "Persona": "A nurse is put in charge of an actress who has stopped speaking, and the two women retreat to a seaside cottage where their identities begin to blur in unsettling ways.",
+    "Chinatown": "A private detective hired to expose an adulterer finds himself caught up in a web of deceit, corruption and murder over the water supply of Los Angeles in the 1930s, led by J.J. Gittes.",
+}
+KEYWORDS = {
+    "Stalker": ["zone", "wish", "meteorite", "guide", "dystopia"],
+    "Solaris": ["space station", "ocean planet", "grief", "psychologist"],
+    "Persona": ["nurse", "actress", "mutism", "seaside cottage"],
+    "Chinatown": ["water", "private detective", "incest", "los angeles"],
+}
+
+
 def build(db, user_id) -> dict[str, int]:
     rows = "".join(f'2020-01-01,"{t}",{y},https://boxd.it/{i}\n' for i, (t, y, *_rest) in enumerate(FILMS))
     import_watched(db, user_id, rows)
@@ -28,7 +41,7 @@ def build(db, user_id) -> dict[str, int]:
     for title, year, tmdb, (director, did), cast, colour in FILMS:
         fid = film_id(db, title)
         ids[title] = fid
-        apply_match(db, fid, cand(tmdb, title, year), status="matched", confidence=1.0)
+        apply_match(db, fid, cand(tmdb, title, year, overview=SYNOPSES.get(title)), status="matched", confidence=1.0)
         credits = [Credit(PersonRef("tmdb", f"d{did}", director, profile_path=f"/d{did}.jpg"), "crew", "Directing", "Director")]
         for order, (actor, character) in enumerate(cast):
             person += 1
@@ -37,7 +50,8 @@ def build(db, user_id) -> dict[str, int]:
                                   character=character, billing_order=order))
         persist_tmdb_details(db, fid, FilmDetails(
             source="tmdb", external_id=str(tmdb), credits=credits,
-            facts=[Fact("runtime", value_text=f"{100 + tmdb % 60} min", value_num=100 + tmdb % 60)],
+            facts=[Fact("runtime", value_text=f"{100 + tmdb % 60} min", value_num=100 + tmdb % 60)]
+            + [Fact("keyword", value_text=k) for k in KEYWORDS.get(title, [])],
             images=[Image("backdrop", f"/still-{tmdb}.jpg"), Image("poster", f"/poster-{tmdb}.jpg")],
         ))
         persist_wikidata_facts(db, fid, [Fact("color", value_text=colour, confidence=0.85)])

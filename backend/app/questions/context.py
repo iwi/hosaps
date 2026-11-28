@@ -47,6 +47,7 @@ class Film:
     poster_path: str | None
     tmdb_url: str | None = None
     wikidata_url: str | None = None
+    overview: str | None = None
 
     @property
     def label(self) -> str:
@@ -83,6 +84,7 @@ class GenerationContext:
     facts: dict[int, dict[str, list[FactRow]]] = field(default_factory=lambda: defaultdict(lambda: defaultdict(list)))
     stills: dict[int, list[str]] = field(default_factory=lambda: defaultdict(list))
     textless_posters: dict[int, list[str]] = field(default_factory=lambda: defaultdict(list))
+    keywords: dict[int, list[str]] = field(default_factory=lambda: defaultdict(list))
     people: dict[int, tuple[str, str | None, str | None]] = field(default_factory=dict)  # id -> (name, profile, gender)
     films_by_person: dict[tuple[int, str], set[int]] = field(default_factory=lambda: defaultdict(set))
     tmdb_reliability: float = 0.85
@@ -101,14 +103,14 @@ class GenerationContext:
         if film_ids is not None:
             scope += f" AND f.id IN (SELECT unnest(?::INTEGER[]))"
             params.append(film_ids)
-        for fid, title, year, poster, tmdb, wd in cur.execute(
-            f"""SELECT f.id, f.title, f.year, f.poster_path,
+        for fid, title, year, poster, overview, tmdb, wd in cur.execute(
+            f"""SELECT f.id, f.title, f.year, f.poster_path, f.overview,
                        (SELECT url FROM film_external_ids x WHERE x.film_id = f.id AND x.source IN ('tmdb', 'tmdb_tv') LIMIT 1),
                        (SELECT url FROM film_external_ids x WHERE x.film_id = f.id AND x.source = 'wikidata' LIMIT 1)
                 FROM films f WHERE {scope}""",
             params,
         ).fetchall():
-            ctx.films[fid] = Film(fid, title, year, poster, tmdb, wd)
+            ctx.films[fid] = Film(fid, title, year, poster, tmdb, wd, overview)
         if not ctx.films:
             return ctx
         ids = list(ctx.films)
@@ -132,10 +134,13 @@ class GenerationContext:
                 ctx.films_by_person[(pid, job)].add(fid)
         for fid, ftype, text, num, entity, quals, source, url, conf in cur.execute(
             """SELECT film_id, fact_type, value_text, value_num, entity_id, qualifiers, source, source_url, confidence
-               FROM film_metadata WHERE film_id IN (SELECT unnest(?::INTEGER[])) AND fact_type <> 'keyword'
+               FROM film_metadata WHERE film_id IN (SELECT unnest(?::INTEGER[]))
                ORDER BY film_id, id""",
             [ids],
         ).fetchall():
+            if ftype == "keyword":
+                ctx.keywords[fid].append(text)
+                continue
             ctx.facts[fid][ftype].append(
                 FactRow(ftype, text, num, entity, json.loads(quals) if quals else {}, source, url, conf))
         for fid, kind, path, lang in cur.execute(
@@ -225,6 +230,28 @@ class GenerationContext:
             if len(out) == k:
                 break
         return out
+
+    def characters_of(self, film_id: int) -> set[str]:
+        """Normalised names of every billed character in a film (for checking wrong options)."""
+        from app.questions.text import normalise
+        key = ("chars", film_id)
+        if key not in self._cache:
+            names = set()
+            for c in self.cast.get(film_id, []):
+                for part in (c.character or "").split("/"):
+                    if part.strip():
+                        names.add(normalise(part))
+            self._cache[key] = names
+        return self._cache[key]
+
+    def keyword_counts(self) -> dict[str, int]:
+        if ("kw",) not in self._cache:
+            counts: dict[str, int] = {}
+            for kws in self.keywords.values():
+                for k in set(kws):
+                    counts[k] = counts.get(k, 0) + 1
+            self._cache[("kw",)] = counts
+        return self._cache[("kw",)]
 
     def fact_values(self, film_id: int, fact_type: str) -> list[FactRow]:
         return self.facts.get(film_id, {}).get(fact_type, [])

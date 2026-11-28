@@ -21,6 +21,7 @@ from app.questions.context import GenerationContext
 from app.questions.models import PLAYABLE_CONFIDENCE, QuestionDraft
 from app.questions.templates.collection import collection_drafts
 from app.questions.templates.film import film_drafts
+from app.questions.templates.story import overview_hash
 from app.questions.text import normalise
 
 log = logging.getLogger(__name__)
@@ -34,7 +35,10 @@ class EvidenceIndex:
     characters: set[tuple[int, int, str]] = field(default_factory=set)     # (film, person, character)
     facts: set[tuple[int, str, str]] = field(default_factory=set)          # (film, type, normalised value)
     years: dict[int, int | None] = field(default_factory=dict)
+    overviews: dict[int, str] = field(default_factory=dict)                # film -> synopsis hash
+    film_characters: set[tuple[int, str]] = field(default_factory=set)     # (film, normalised character)
     images: set[tuple[int, str]] = field(default_factory=set)
+    texts: set[tuple[int, str]] = field(default_factory=set)               # (film, source text hash)
     profiles: set[str] = field(default_factory=set)
     matched: set[int] = field(default_factory=set)
 
@@ -47,13 +51,18 @@ class EvidenceIndex:
             idx.credits.add((fid, pid, "cast" if kind == "cast" else job))
             if character:
                 idx.characters.add((fid, pid, character))
+                for part in character.split("/"):
+                    if part.strip():
+                        idx.film_characters.add((fid, normalise(part)))
         for fid, ftype, value in cur.execute("SELECT film_id, fact_type, value_text FROM film_metadata").fetchall():
             idx.facts.add((fid, ftype, normalise(value or "")))
-        for fid, year, status in cur.execute("SELECT id, year, match_status FROM films").fetchall():
+        for fid, year, status, overview in cur.execute("SELECT id, year, match_status, overview FROM films").fetchall():
             idx.years[fid] = year
+            idx.overviews[fid] = overview_hash(overview)
             if status in ("matched", "manual"):
                 idx.matched.add(fid)
         idx.images = set(cur.execute("SELECT film_id, file_path FROM film_images").fetchall())
+        idx.texts = set(cur.execute("SELECT film_id, text_hash FROM film_texts WHERE text_hash <> ''").fetchall())
         idx.profiles = {r[0] for r in cur.execute("SELECT profile_path FROM people WHERE profile_path IS NOT NULL").fetchall()}
         return idx
 
@@ -70,6 +79,12 @@ class EvidenceIndex:
             present = (fid, ev["fact_type"], normalise(ev["value"])) in self.facts
         elif kind == "film" and ev.get("field") == "year":
             present = str(self.years.get(fid)) == ev["value"]
+        elif kind == "film" and ev.get("field") == "overview":
+            present = self.overviews.get(fid) == ev["value"]
+        elif kind == "text":
+            present = (fid, ev["value"]) in self.texts
+        elif kind == "character":
+            present = (fid, normalise(ev["value"])) in self.film_characters
         elif kind == "film" and ev.get("field") == "image":
             present = (fid, ev["value"]) in self.images or ev["value"] in self.profiles
         else:

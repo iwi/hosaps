@@ -57,4 +57,6 @@ The tests cover CSV parsing and validation, ZIP handling, idempotent re-imports,
 - **Letterboxd:** the player's own data export only. Letterboxd's API is restricted to approved partners, and scraping is against its terms, so Hosaps doesn't use either.
 - **TMDB:** film matching, titles, posters, stills, cast and crew, runtime, genres, companies, budget. *This product uses the TMDB API but is not endorsed or certified by TMDB.* The TMDB API is free for non-commercial use.
 - **Wikidata (CC0):** aspect ratio, colour, film format, awards and nominations, filming and story locations, box office, adaptations and sequels. No key needed.
+- **Wikipedia (CC BY-SA 4.0):** plot summaries used for AI-written plot questions, each linked back to the exact article revision.
+- **Claude (Anthropic API, optional):** writes and checks plot questions from those summaries. Needs `ANTHROPIC_API_KEY`; runs only when started from the Questions page.
 - Not used yet: MusicBrainz (soundtracks) and the IMDb non-commercial datasets. See the architecture doc.

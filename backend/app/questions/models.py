@@ -9,6 +9,7 @@ DIFFICULTIES = ["easy", "medium", "hard", "expert"]
 # Category id -> label. Modular: a template declares its category; new ones can be added freely.
 CATEGORIES: dict[str, str] = {
     "cast_crew": "Cast & Crew",
+    "story": "Story & Characters",
     "music": "Music & Sound",
     "production": "Production",
     "technical": "Technical",
@@ -17,7 +18,7 @@ CATEGORIES: dict[str, str] = {
     "connections": "Connections",
     "images": "Posters & Images",
     "firsts": "Firsts & Lasts",
-    # Story, Quotes and Behind the Scenes need text sources: they arrive with AI questions (Phase 6).
+    # Quotes and Behind the Scenes need text sources: they arrive with AI questions.
 }
 
 QUESTION_TYPES = [
@@ -34,7 +35,7 @@ PLAYABLE_STATUSES = ("verified", "approved")
 class Evidence:
     """One fact a question depends on. `absent=True` means the answer relies on it *not* existing."""
 
-    kind: str  # 'credit' | 'fact' | 'film'
+    kind: str  # 'credit' | 'fact' | 'film' | 'character' | 'text'
     film_id: int
     person_id: int | None = None
     job: str | None = None          # credit: crew job, or 'cast'

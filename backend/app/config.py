@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     # Fetch cast, crew, facts and images for matched films automatically.
     auto_enrich: bool = True
 
+    # AI plot questions (optional). Without a key the SDK also accepts ANTHROPIC_AUTH_TOKEN
+    # or an `ant auth login` profile. Generation only runs when started explicitly: it costs money.
+    anthropic_api_key: str | None = None
+    ai_model: str = "claude-opus-5-5"
+
     # Regenerate and re-verify questions automatically after metadata is fetched.
     auto_questions: bool = True
 

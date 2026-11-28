@@ -127,3 +127,22 @@ def test_quiz_respects_categories_and_difficulty(db, user_id):
     quiz = service.build_quiz(db, user_id, count=5, categories=["technical"], difficulty="hard", seed=3)
     assert quiz["questions"] and {x["category"] for x in quiz["questions"]} == {"technical"}
     assert quiz["questions"][0]["difficulty"] == "hard"
+
+
+def test_story_questions(db, user_id):
+    ids = build(db, user_id)
+    generate(db)
+    templates = {t for (t,) in q(db, "SELECT DISTINCT template FROM questions WHERE category = 'story'")}
+    assert {"plot_to_film", "character_to_film", "character_in_film", "keywords_to_film"} <= templates
+
+    [(prompt,)] = q(db, "SELECT prompt FROM questions WHERE dedupe_key = ?", [f"plot_to_film:{ids['Chinatown']}"])
+    assert "Gittes" not in prompt and "J.J." not in prompt and "▁▁▁" in prompt  # character names hidden
+    assert "private detective" in prompt
+
+    # Wrong films never have a character with the same name.
+    for payload, answer, evidence in q(db, "SELECT payload, answer, evidence FROM questions WHERE template = 'character_to_film'"):
+        absent = [e for e in json.loads(evidence) if e.get("absent")]
+        assert len(absent) == 3 and all(e["kind"] == "character" for e in absent)
+
+    [(prompt,)] = q(db, "SELECT prompt FROM questions WHERE dedupe_key = ?", [f"keywords_to_film:{ids['Stalker']}"])
+    assert prompt.startswith("Which film do these plot keywords describe") and sum(k in prompt for k in ("zone", "wish", "meteorite", "guide", "dystopia")) == 4

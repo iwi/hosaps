@@ -23,7 +23,7 @@ To restore, run `IMPORT DATABASE 'data/backups/<timestamp>'` in the DuckDB CLI a
 
 ## Schema (Phase 1)
 
-Migrations so far: `0001_foundation`, `0002_tmdb_tv` (adds the `tmdb_tv` metadata source), `0003_metadata` (people, credits, facts, images, enrichment state), `0004_questions` (question bank, attempts, flags).
+Migrations so far: `0001_foundation`, `0002_tmdb_tv` (adds the `tmdb_tv` metadata source), `0003_metadata` (people, credits, facts, images, enrichment state), `0004_questions` (question bank, attempts, flags), `0005_film_texts` (Wikipedia plot texts and the AI generation cost log).
 
 ```
 users ─┬─ letterboxd_accounts (1:1)
@@ -121,6 +121,15 @@ questions ─┬─ question_films ── films
 **Evidence** is a list such as `{"kind": "credit", "film_id": 12, "person_id": 3113, "job": "Director"}`, `{"kind": "fact", "film_id": 12, "fact_type": "color", "value": "black-and-white"}` or `{"kind": "film", "film_id": 12, "field": "year", "value": "1979"}`. Items with `"absent": true` must *not* exist: a wrong option must not secretly be right, an award "not won" must still be absent. Every new question is checked before it is stored, and the whole bank is re-checked whenever metadata changes; a question whose evidence fails is retired, and the next generation writes a corrected version under a versioned key (`colour:12#v2`).
 
 **Deduplication:** `dedupe_key` is the template plus its subject (`director:12`, `actor_for_character:12:3113`, `odd_one_out:Director:3113`), so regenerating never duplicates a question, and usage statistics accumulate on one row.
+
+### Source texts (AI questions)
+
+| Table | Purpose | Key |
+|---|---|---|
+| `film_texts` | A film's Wikipedia plot section: article title, URL, revision id, text and its hash. A row with empty text records that no usable plot exists, so it isn't fetched again | (`film_id`, `source`, `section`) |
+| `ai_generation_log` | One row per film run: model, input and output tokens, cost in US$, questions proposed and kept, and rejection reasons | `id` |
+
+AI questions use evidence `{"kind": "text", "film_id": 12, "value": "<text hash>"}`, which holds only while that exact text is stored.
 
 ### Coming in later phases
 

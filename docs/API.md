@@ -86,3 +86,10 @@ Response shapes by question type:
 | `ordering` | `{"order": ["c", "a", "d", "b"]}` | share of items in the right place |
 | `matching` | `{"pairs": {"f0": "c", "f1": "a", …}}` | share of correct pairs |
 | `closest` | `{"value": 162}` | 1 within tolerance, then falling linearly to 0 |
+
+## AI plot questions
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/ai-questions/run` | `{"user_id": 1, "films": 5}`. Writes plot questions for up to that many of the player's films, best-known first, in the background. **Costs API credit.** 409 if a run is in progress |
+| GET | `/api/ai-questions/status?user_id=` | `running`, `current_run` (films done, kept, rejected by reason, cost), `totals` over all runs (including average cost per film), `films_waiting`, `key_configured`, `model`, `last_error` |

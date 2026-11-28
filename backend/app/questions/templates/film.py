@@ -516,4 +516,6 @@ def film_drafts(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
     drafts += tagline(ctx, fid)
     drafts += image_questions(ctx, fid)
     drafts += who_is_this(ctx, fid)
+    from app.questions.templates.story import story_drafts  # imported here: story builds on helpers above
+    drafts += story_drafts(ctx, fid)
     return drafts
