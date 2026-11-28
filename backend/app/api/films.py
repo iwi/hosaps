@@ -191,6 +191,7 @@ def set_match(film_id: int, body: MatchRequest, state: AppState = Depends(get_st
             raise HTTPException(404, f"No TMDB {'TV series' if body.media_type == 'tv' else 'film'} with that id")
         note = "Matched manually to a TMDB TV series" if body.media_type == "tv" else "Matched manually"
         film_id = apply_match(state.db, film_id, candidate, status="manual", confidence=1.0, note=note)
+        state.start_enrichment()
     return get_film(film_id, state=state)
 
 

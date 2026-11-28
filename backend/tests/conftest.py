@@ -38,6 +38,10 @@ class FakeProvider:
     def __init__(self, films: list[FilmCandidate] | None = None):
         self.films = films or []
         self.searches: list[tuple[str, int | None]] = []
+        self.full: dict[tuple[str, str], object] = {}  # (source, id) -> FilmDetails
+
+    def details(self, external_id, kind="movie"):
+        return self.full.get((SOURCES[kind], external_id))
 
     def search(self, title, year, kind="movie"):
         self.searches.append((title, year) if kind == "movie" else (title, year, kind))
@@ -82,8 +86,44 @@ def fake_provider() -> FakeProvider:
 
 
 @pytest.fixture
-def client(fake_provider) -> TestClient:
-    settings = Settings(database_path=":memory:", tmdb_api_token="test", auto_match=False, _env_file=None)
-    app = create_app(settings, provider_factory=lambda: fake_provider)
+def fake_facts():
+    return FakeFacts()
+
+
+@pytest.fixture
+def client(fake_provider, fake_facts) -> TestClient:
+    settings = Settings(database_path=":memory:", tmdb_api_token="test", auto_match=False, auto_enrich=False, _env_file=None)
+    app = create_app(settings, provider_factory=lambda: fake_provider, facts_factory=lambda: fake_facts)
     with TestClient(app) as c:
         yield c
+
+
+class FakeFacts:
+    """In-memory stand-in for Wikidata."""
+
+    def __init__(self, facts: dict | None = None, imdb: dict | None = None):
+        self.by_qid = facts or {}
+        self.imdb = imdb or {}
+        self.requests: list[list[str]] = []
+
+    def facts(self, ids):
+        self.requests.append(list(ids))
+        return {q: self.by_qid.get(q, []) for q in ids}
+
+    def find_by_imdb(self, imdb_id):
+        return self.imdb.get(imdb_id)
+
+
+def details(tmdb_id: int, *, kind: str = "movie", directors=(), cast=(), facts=(), images=0, imdb=None, wikidata=None):
+    """Build a FilmDetails. People are (tmdb_person_id, name) pairs; cast entries add a character."""
+    from app.metadata.models import Credit, Fact, FilmDetails, Image, PersonRef
+
+    credits = [Credit(PersonRef("tmdb", str(pid), name), "crew", "Directing", "Director") for pid, name in directors]
+    credits += [Credit(PersonRef("tmdb", str(pid), name), "cast", character=ch, billing_order=i)
+                for i, (pid, name, ch) in enumerate(cast)]
+    return FilmDetails(
+        source=SOURCES[kind], external_id=str(tmdb_id), credits=credits,
+        facts=[Fact(t, value_text=v) for t, v in facts],
+        images=[Image("backdrop", f"/still{i}.jpg") for i in range(images)],
+        external_ids={k: v for k, v in (("imdb", imdb), ("wikidata", wikidata)) if v},
+    )

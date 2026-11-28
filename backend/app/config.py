@@ -26,6 +26,14 @@ class Settings(BaseSettings):
     # Minimum seconds between TMDB requests (TMDB allows ~50 req/s; stay well below).
     tmdb_min_interval: float = 0.05
 
+    # Wikidata (CC0) supplies aspect ratio, colour, film format, awards, locations…
+    wikidata_enabled: bool = True
+    wikidata_api_url: str = "https://www.wikidata.org/w/api.php"
+    wikidata_min_interval: float = 0.2
+
+    # Fetch cast, crew, facts and images for matched films automatically.
+    auto_enrich: bool = True
+
     # Upload limits for Letterboxd imports.
     max_upload_bytes: int = 25 * 1024 * 1024
     max_unzipped_bytes: int = 100 * 1024 * 1024

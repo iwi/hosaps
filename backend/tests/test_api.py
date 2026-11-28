@@ -144,3 +144,52 @@ def test_match_to_tv_series(client, fake_provider):
     assert film["media_type"] == "tv" and film["title"] == "The Godfather Saga"
     tmdb_ids = [(e["source"], e["url"]) for e in film["external_ids"] if e["source"].startswith("tmdb")]
     assert tmdb_ids == [("tmdb_tv", "https://www.themoviedb.org/tv/238")]
+
+
+def test_metadata_people_and_enrichment(client, fake_provider, fake_facts):
+    from app.metadata.models import Fact
+    from tests.conftest import details
+
+    uid = create_user(client)
+    client.post(f"/api/users/{uid}/imports", files=[("files", ("export.zip", sample_zip(), "application/zip"))])
+    tark = (8452, "Andrei Tarkovsky")
+    fake_provider.full[("tmdb", "1398")] = details(
+        1398, directors=[tark], cast=[(1, "Aleksandr Kaydanovskiy", "Stalker")],
+        facts=[("runtime", "162 min")], images=2, wikidata="Q200437")
+    fake_provider.full[("tmdb", "593")] = details(593, directors=[tark])
+    fake_facts.by_qid["Q200437"] = [Fact("award", value_text="Prize of the Ecumenical Jury", qualifiers={"year": 1980})]
+    state = client.app.state.hosaps
+    state.matcher.run()
+
+    status = client.get("/api/enrichment/status", params={"user_id": uid}).json()
+    assert status["matched_films"] == 4 and status["tmdb_pending"] == 4 and not status["running"]
+    state.enricher.run()
+    status = client.get("/api/enrichment/status", params={"user_id": uid}).json()
+    assert status["tmdb_pending"] == 0
+    assert status["counts"]["tmdb"] == {"done": 2, "not_found": 2} and status["counts"]["wikidata"] == {"done": 1}
+
+    stalker = client.get(f"/api/users/{uid}/films", params={"q": "Stalker"}).json()["items"][0]["id"]
+    meta = client.get(f"/api/films/{stalker}/metadata").json()
+    assert meta["media_type"] == "movie"
+    assert meta["key_crew"][0]["job"] == "Director" and meta["key_crew"][0]["people"][0]["name"] == "Andrei Tarkovsky"
+    assert meta["cast"][0]["character"] == "Stalker"
+    assert meta["facts"]["runtime"][0]["source"] == "tmdb"
+    assert meta["facts"]["award"][0] | {"retrieved_at": None} == {
+        "value_text": "Prize of the Ecumenical Jury", "value_num": None, "value_date": None, "entity_id": None,
+        "qualifiers": {"year": 1980}, "source": "wikidata", "source_url": None, "confidence": 0.8, "retrieved_at": None}
+    assert len(meta["images"]["stills"]) == 2 and meta["coverage"]["directors"] == 1
+
+    top = client.get(f"/api/users/{uid}/people", params={"role": "director"}).json()
+    assert top[0]["name"] == "Andrei Tarkovsky" and top[0]["films"] == 2 and top[0]["avg_rating"] == 4.75
+    assert client.get(f"/api/users/{uid}/people", params={"role": "bogus"}).status_code == 422
+
+    person = client.get(f"/api/people/{top[0]['id']}", params={"user_id": uid}).json()
+    assert person["tmdb_url"] == "https://www.themoviedb.org/person/8452"
+    assert [(c["title"], c["job"], c["watched"]) for c in person["credits"]] == [
+        ("Solaris", "Director", True), ("Stalker", "Director", True)]
+    assert client.get("/api/people/9999").status_code == 404
+
+    # Refresh queues the film again; unmatched films can't be refreshed.
+    assert client.post(f"/api/films/{stalker}/metadata/refresh").status_code == 202
+    godfather = client.get(f"/api/users/{uid}/films", params={"q": "Godfather"}).json()["items"][0]["id"]
+    assert client.post(f"/api/films/{godfather}/metadata/refresh").status_code == 409

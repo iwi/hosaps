@@ -23,7 +23,7 @@ To restore, run `IMPORT DATABASE 'data/backups/<timestamp>'` in the DuckDB CLI a
 
 ## Schema (Phase 1)
 
-Migrations so far: `0001_foundation`, `0002_tmdb_tv` (adds the `tmdb_tv` metadata source).
+Migrations so far: `0001_foundation`, `0002_tmdb_tv` (adds the `tmdb_tv` metadata source), `0003_metadata` (people, credits, facts, images, enrichment state).
 
 ```
 users ─┬─ letterboxd_accounts (1:1)
@@ -71,10 +71,35 @@ The **`user_film_collection`** view gives one row per player per film, with the 
 - DuckDB runs an `UPDATE` on an indexed column as a delete plus an insert, which can trip foreign-key checks. Code therefore never updates primary or unique keys of referenced tables; mutable fields are kept in non-indexed columns.
 - Surrogate keys use sequences.
 
+## Schema (Phase 2: metadata)
+
+```
+films ─┬─ film_credits ── people ── person_external_ids
+       ├─ film_metadata            (one row per fact)
+       ├─ film_images
+       └─ film_enrichment          (what was fetched, per source)
+```
+
+| Table | Purpose | Key |
+|---|---|---|
+| `people` | One record per person across all films (TMDB person ids are shared by film and TV credits) | `id` |
+| `person_external_ids` | A person's id in each source | (`source`, `external_id`) |
+| `film_credits` | Cast (character, billing order, TV episode count) and crew (department, job) | `id`; indexed on `film_id`, `person_id` |
+| `film_metadata` | **One row per fact**: `fact_type`, a readable `value_text`, optional `value_num`/`value_date`, the value's id in its source (`entity_id`), `qualifiers` (year, place, currency…), and provenance: `source`, `source_url`, `confidence`, `retrieved_at`. This is the specification's `film_metadata` entity | `id`; indexed on `film_id`, `fact_type` |
+| `film_images` | Posters and stills (TMDB backdrops), as TMDB image paths | `id` |
+| `film_enrichment` | Per film and source: `done`, `not_found` or `failed`, with the error and time | (`film_id`, `source`) |
+
+The **`film_metadata_coverage`** view counts, per matched film, its directors, cast, characters, writers, cinematographers, composers, editors, distinct fact types, awards, stills and posters. Phase 3 uses it to pick only questions a film can support.
+
+**Fact types:** `release_date`, `runtime`, `genre`, `country`, `language`, `production_company`, `budget`, `box_office`, `tagline`, `keyword`, `series` from TMDB; `last_air_date`, `episode_runtime`, `number_of_episodes`, `number_of_seasons`, `tv_type`, `network` for TV series; `aspect_ratio`, `color`, `film_format`, `filming_location`, `narrative_location`, `award`, `nomination`, `box_office`, `budget`, `based_on`, `series`, `follows`, `followed_by` from Wikidata. A fact type can have values from both sources; both are kept.
+
+**Confidence:** TMDB facts use the source's default reliability (0.85), except box office (0.6: crowd-sourced and often incomplete). Wikidata facts score 0.85 when the statement has a real reference, 0.7 when it has none (or only "imported from Wikipedia"), plus 0.05 for preferred rank. Deprecated statements are ignored, and where Wikidata has competing box office or budget figures only the preferred one is kept.
+
+**Refreshing:** fetching a film again replaces its rows for that source in one transaction. Re-matching or unlinking a film deletes all of its metadata, and the enrichment runner fetches the new match.
+
 ### Coming in later phases
 
 These tables follow the specification's entity list:
-- **Phase 2 (metadata):** `people`, `film_credits`, `film_facts` (one row per fact, with source, retrieval date and confidence).
 - **Phase 3 (questions):** `questions`, `question_answers`, `question_sources`.
 - **Phases 4–5 (games):** `games`, `game_players`, `game_questions`, `player_answers`, `game_events` (append-only), `multiplayer_rooms`.
 - **Phase 6:** `player_statistics`, `achievements`, `player_achievements`.

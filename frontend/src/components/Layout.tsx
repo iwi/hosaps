@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/player";
+import EnrichmentBanner from "./EnrichmentBanner";
 import MatchingBanner from "./MatchingBanner";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -50,6 +51,7 @@ export default function Layout() {
         </div>
       </header>
       {playerId !== null && <MatchingBanner />}
+      {playerId !== null && <EnrichmentBanner />}
       <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-8">
         <Outlet />
       </main>
@@ -58,7 +60,9 @@ export default function Layout() {
           <span>Hosaps — how well do you really know the films you've watched?</span>
           <span>
             Film data and images from{" "}
-            <a className="underline hover:text-paper-2" href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>.
+            <a className="underline hover:text-paper-2" href="https://www.themoviedb.org" target="_blank" rel="noreferrer">TMDB</a>
+            {" "}and{" "}
+            <a className="underline hover:text-paper-2" href="https://www.wikidata.org" target="_blank" rel="noreferrer">Wikidata</a>.
             This product uses the TMDB API but is not endorsed or certified by TMDB.
           </span>
         </div>

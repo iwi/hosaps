@@ -5,6 +5,7 @@ import CollectionPage from "./pages/CollectionPage";
 import DashboardPage from "./pages/DashboardPage";
 import FilmPage from "./pages/FilmPage";
 import ImportPage from "./pages/ImportPage";
+import PersonPage from "./pages/PersonPage";
 import PlayersPage from "./pages/PlayersPage";
 import ReviewMatchesPage from "./pages/ReviewMatchesPage";
 
@@ -22,6 +23,7 @@ export default function App() {
             <Route path="/import" element={<ImportPage />} />
             <Route path="/films" element={<CollectionPage />} />
             <Route path="/films/:filmId" element={<FilmPage />} />
+            <Route path="/people/:personId" element={<PersonPage />} />
             <Route path="/review" element={<ReviewMatchesPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </>

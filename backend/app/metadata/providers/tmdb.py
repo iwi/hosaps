@@ -14,7 +14,13 @@ from dataclasses import dataclass
 
 import httpx
 
+from app.metadata.models import Credit, Fact, FilmDetails, Image, PersonRef
 from app.metadata.providers.base import FilmCandidate, MediaKind, ProviderError
+
+GENDERS = {1: "female", 2: "male", 3: "non-binary"}
+MAX_CAST = 50
+MAX_POSTERS = 10
+MAX_BACKDROPS = 20
 
 
 _URL_RE = re.compile(r"themoviedb\.org/(?:[a-z]{2}(?:-[A-Z]{2})?/)?(movie|tv|person|collection)/(\d+)", re.I)
@@ -124,6 +130,21 @@ class TmdbClient:
             raise
         return self._candidate(data, kind)
 
+    def details(self, external_id: str, kind: MediaKind = "movie") -> FilmDetails | None:
+        """Credits, facts, images and cross-ids for one film or TV series (one request)."""
+        credits = "credits" if kind == "movie" else "aggregate_credits"
+        params = {
+            "append_to_response": f"{credits},images,external_ids,keywords",
+            "include_image_language": "en,null",
+        }
+        try:
+            data = self._get(f"/{kind}/{int(external_id)}", params)
+        except ProviderError as exc:
+            if "404" in str(exc):
+                return None
+            raise
+        return parse_details(data, kind)
+
     # --- internals ------------------------------------------------------------
 
     def _get(self, path: str, params: dict) -> dict:
@@ -183,3 +204,123 @@ class TmdbClient:
             vote_count=int(r.get("vote_count") or 0),
             extra=extra,
         )
+
+
+# --- details parsing (pure; tested with recorded-shape payloads) ----------------
+
+def _person(p: dict) -> PersonRef:
+    return PersonRef(
+        source="tmdb",
+        external_id=str(p["id"]),
+        name=p.get("name") or "",
+        profile_path=p.get("profile_path"),
+        known_for_department=p.get("known_for_department"),
+        gender=GENDERS.get(p.get("gender") or 0),
+    )
+
+
+def _credits(data: dict, kind: MediaKind) -> list[Credit]:
+    out: list[Credit] = []
+    seen: set[tuple] = set()
+
+    def add(c: Credit) -> None:
+        key = (c.person.external_id, c.credit_type, c.job, c.character)
+        if c.person.name and key not in seen:
+            seen.add(key)
+            out.append(c)
+
+    if kind == "movie":
+        block = data.get("credits") or {}
+        for p in sorted(block.get("cast", []), key=lambda p: p.get("order", 999))[:MAX_CAST]:
+            add(Credit(_person(p), "cast", character=p.get("character") or None, billing_order=p.get("order")))
+        for p in block.get("crew", []):
+            add(Credit(_person(p), "crew", department=p.get("department"), job=p.get("job")))
+    else:
+        block = data.get("aggregate_credits") or {}
+        for p in sorted(block.get("cast", []), key=lambda p: p.get("order", 999))[:MAX_CAST]:
+            roles = [r for r in p.get("roles", []) if r.get("character")]
+            add(Credit(_person(p), "cast", character=" / ".join(r["character"] for r in roles) or None,
+                       billing_order=p.get("order"), episode_count=p.get("total_episode_count")))
+        for p in data.get("created_by", []):
+            add(Credit(_person(p), "crew", department="Writing", job="Creator"))
+        for p in block.get("crew", []):
+            for j in p.get("jobs", []):
+                add(Credit(_person(p), "crew", department=p.get("department"), job=j.get("job"),
+                           episode_count=j.get("episode_count")))
+    return out
+
+
+def _facts(data: dict, kind: MediaKind, url: str) -> list[Fact]:
+    facts: list[Fact] = []
+
+    def add(fact_type: str, **kw) -> None:
+        facts.append(Fact(fact_type, source_url=url, **kw))
+
+    date = data.get("release_date") if kind == "movie" else data.get("first_air_date")
+    if date:
+        add("release_date", value_text=date, value_date=date)
+    if kind == "movie":
+        if data.get("runtime"):
+            add("runtime", value_text=f"{data['runtime']} min", value_num=data["runtime"])
+        # TMDB reports budget and revenue in US dollars; 0 means unknown.
+        if data.get("budget"):
+            add("budget", value_text=f"${data['budget']:,}", value_num=data["budget"], qualifiers={"currency": "USD"})
+        if data.get("revenue"):
+            # Crowd-sourced and often incomplete, so trusted less than other fields.
+            add("box_office", value_text=f"${data['revenue']:,}", value_num=data["revenue"],
+                qualifiers={"currency": "USD", "place": "worldwide"}, confidence=0.6)
+        if coll := data.get("belongs_to_collection"):
+            add("series", value_text=coll.get("name"), entity_id=f"collection/{coll['id']}")
+    else:
+        if data.get("last_air_date"):
+            add("last_air_date", value_text=data["last_air_date"], value_date=data["last_air_date"])
+        if runtimes := [r for r in data.get("episode_run_time") or [] if r]:
+            add("episode_runtime", value_text=f"{runtimes[0]} min", value_num=runtimes[0])
+        for field_name in ("number_of_episodes", "number_of_seasons"):
+            if data.get(field_name):
+                add(field_name, value_text=str(data[field_name]), value_num=data[field_name])
+        if data.get("type"):
+            add("tv_type", value_text=data["type"])
+        for n in data.get("networks", []):
+            add("network", value_text=n.get("name"), entity_id=f"network/{n['id']}")
+    if data.get("tagline"):
+        add("tagline", value_text=data["tagline"])
+    for g in data.get("genres", []):
+        add("genre", value_text=g.get("name"), entity_id=f"genre/{g['id']}")
+    for c in data.get("production_companies", []):
+        add("production_company", value_text=c.get("name"), entity_id=f"company/{c['id']}",
+            qualifiers={"country": c["origin_country"]} if c.get("origin_country") else {})
+    for c in data.get("production_countries", []):
+        add("country", value_text=c.get("name"), entity_id=c.get("iso_3166_1"))
+    for lang in data.get("spoken_languages", []):
+        add("language", value_text=lang.get("english_name") or lang.get("name"), entity_id=lang.get("iso_639_1"))
+    kw = data.get("keywords") or {}
+    for k in kw.get("keywords", kw.get("results", [])):
+        add("keyword", value_text=k.get("name"), entity_id=f"keyword/{k['id']}")
+    return [f for f in facts if f.value_text]
+
+
+def _images(data: dict) -> list[Image]:
+    block = data.get("images") or {}
+    out: list[Image] = []
+    for kind, key, limit in (("poster", "posters", MAX_POSTERS), ("backdrop", "backdrops", MAX_BACKDROPS)):
+        for i in block.get(key, [])[:limit]:
+            if i.get("file_path"):
+                out.append(Image(kind, i["file_path"], i.get("width"), i.get("height"),
+                                 i.get("iso_639_1"), i.get("vote_average")))
+    return out
+
+
+def parse_details(data: dict, kind: MediaKind) -> FilmDetails:
+    source = SOURCE_FOR_KIND[kind]
+    url = tmdb_url(source, str(data["id"]))
+    ext = data.get("external_ids") or {}
+    imdb = ext.get("imdb_id") or data.get("imdb_id")
+    return FilmDetails(
+        source=source,
+        external_id=str(data["id"]),
+        credits=_credits(data, kind),
+        facts=_facts(data, kind, url),
+        images=_images(data),
+        external_ids={k: v for k, v in (("imdb", imdb), ("wikidata", ext.get("wikidata_id"))) if v},
+    )

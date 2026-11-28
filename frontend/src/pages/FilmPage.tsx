@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
+import FilmMetadata from "../components/FilmMetadata";
 import MatchPicker from "../components/MatchPicker";
 import Poster from "../components/Poster";
 import { ErrorNote, Loading, StatusPill } from "../components/ui";
@@ -99,6 +100,8 @@ export default function FilmPage() {
               ))}
             </section>
           )}
+
+          <FilmMetadata filmId={f.id} matched={matched} />
 
           <section className="mt-12 pt-6 border-t border-line text-sm">
             <div className="flex flex-wrap items-center gap-3">

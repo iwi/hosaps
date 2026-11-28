@@ -8,16 +8,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import films, imports, users
+from app.api import films, imports, metadata, users
 from app.api.deps import AppState
 from app.config import Settings, get_settings
 from app.db import Database
 from app.matching.service import MatchingRunner
+from app.metadata.service import EnrichmentRunner
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 
-def create_app(settings: Settings | None = None, provider_factory=None) -> FastAPI:
+def create_app(settings: Settings | None = None, provider_factory=None, facts_factory=None) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
@@ -25,17 +26,26 @@ def create_app(settings: Settings | None = None, provider_factory=None) -> FastA
         db = Database(settings.database_path)
         db.migrate()
         state = AppState(settings=settings, db=db, matcher=None,  # type: ignore[arg-type]
-                         provider_factory=provider_factory)
-        state.matcher = MatchingRunner(db, state.provider)
+                         provider_factory=provider_factory, facts_factory=facts_factory)
+        state.enricher = EnrichmentRunner(
+            db, state.details_provider, state.facts_provider if settings.wikidata_enabled else None
+        )
+        state.matcher = MatchingRunner(
+            db, state.provider, on_finish=state.start_enrichment
+        )
         app.state.hosaps = state
-        # Resume matching interrupted by a restart.
-        if settings.auto_match and settings.tmdb_configured:
+        # Resume work interrupted by a restart: matching first, then metadata.
+        if settings.tmdb_configured:
             pending = db.cursor().execute(
                 "SELECT count(*) FROM films WHERE match_status = 'pending'"
             ).fetchone()[0]
-            if pending:
+            if pending and settings.auto_match:
                 state.matcher.start()
+            else:
+                state.start_enrichment()
         yield
+        state.matcher.stop()
+        state.enricher.stop()
         db.close()
 
     app = FastAPI(title="Hosaps API", version="0.1.0", lifespan=lifespan)
@@ -58,6 +68,7 @@ def create_app(settings: Settings | None = None, provider_factory=None) -> FastA
     app.include_router(users.router)
     app.include_router(imports.router)
     app.include_router(films.router)
+    app.include_router(metadata.router)
     return app
 
 

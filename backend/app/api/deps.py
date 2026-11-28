@@ -8,8 +8,11 @@ from fastapi import HTTPException, Request
 from app.config import Settings
 from app.db import Database
 from app.matching.service import MatchingRunner
+from app.metadata.models import FactsProvider, FilmDetailsProvider
 from app.metadata.providers.base import FilmSearchProvider
 from app.metadata.providers.tmdb import TmdbClient
+from app.metadata.providers.wikidata import WikidataClient
+from app.metadata.service import EnrichmentRunner
 
 
 def close_provider(provider: object) -> None:
@@ -24,10 +27,29 @@ class AppState:
     db: Database
     matcher: MatchingRunner
     provider_factory: Callable[[], FilmSearchProvider] | None = None
+    facts_factory: Callable[[], FactsProvider] | None = None
+    enricher: EnrichmentRunner | None = None
 
     def provider(self) -> FilmSearchProvider:
         """The film search provider (TMDB in production, a fake in tests)."""
         return self.provider_factory() if self.provider_factory else self.tmdb()
+
+    def details_provider(self) -> FilmDetailsProvider:
+        return self.provider()  # type: ignore[return-value]  # TMDB does search and details
+
+    def facts_provider(self) -> FactsProvider:
+        if self.facts_factory:
+            return self.facts_factory()
+        s = self.settings
+        return WikidataClient(api_url=s.wikidata_api_url, min_interval=s.wikidata_min_interval)
+
+    def start_enrichment(self, automatic: bool = True) -> bool:
+        """Start fetching metadata. Automatic triggers respect AUTO_ENRICH."""
+        if self.enricher is None or not self.settings.tmdb_configured:
+            return False
+        if automatic and not self.settings.auto_enrich:
+            return False
+        return self.enricher.start()
 
     def tmdb(self) -> TmdbClient:
         s = self.settings

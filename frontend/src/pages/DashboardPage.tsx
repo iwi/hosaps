@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import Poster from "../components/Poster";
+import TopPeople from "../components/TopPeople";
 import { ErrorNote, Loading, Stat } from "../components/ui";
 import { api } from "../lib/api";
 import { formatDate, stars } from "../lib/format";
@@ -67,6 +68,8 @@ export default function DashboardPage() {
         </section>
       )}
 
+      <TopPeople />
+
       {p.by_decade.length > 0 && (
         <section className="max-w-2xl">
           <h2 className="font-display text-2xl font-light mb-4">Your decades</h2>
@@ -88,7 +91,7 @@ export default function DashboardPage() {
         <p className="eyebrow mb-2">Coming soon</p>
         <h2 className="font-display text-2xl font-light">The quiz</h2>
         <p className="text-paper-2 text-sm mt-2">
-          Next, Hosaps gathers cast, crew and production details for your films, then turns them into questions.
+          Hosaps now knows the cast, crew, awards and production details of your films. Next, it turns them into questions.
         </p>
       </section>
     </div>

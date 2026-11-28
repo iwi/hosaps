@@ -11,6 +11,7 @@ from app.db import Database
 from app.matching.matcher import decide
 from app.metadata.providers.base import FilmCandidate, FilmSearchProvider, ProviderError
 from app.metadata.providers.tmdb import tmdb_url
+from app.metadata.service import clear_film_metadata
 
 # Sources whose ids come from a provider match (and are dropped on re-match or unlink).
 MATCHED_SOURCES = ("tmdb", "tmdb_tv", "imdb")
@@ -70,6 +71,8 @@ def apply_match(
         if owner and owner[0] != film_id:
             _merge_into(tx, source_id=film_id, target_id=owner[0])
             return owner[0]
+        # A new match means different metadata; it is fetched again by the enrichment runner.
+        clear_film_metadata(tx, film_id)
         tx.execute(
             """UPDATE films SET title = ?, original_title = ?, year = ?, overview = ?,
                  poster_path = ?, backdrop_path = ?, original_language = ?,
@@ -110,6 +113,7 @@ def set_status(db: Database, film_id: int, status: str, note: str | None = None)
 def unlink(db: Database, film_id: int) -> None:
     """Undo a wrong match: drop provider ids and provider-sourced display data."""
     with db.transaction() as tx:
+        clear_film_metadata(tx, film_id)
         tx.execute("DELETE FROM film_external_ids WHERE film_id = ? AND source <> 'letterboxd'", [film_id])
         tx.execute(
             """UPDATE films SET title = letterboxd_title, year = letterboxd_year, original_title = NULL,
@@ -140,6 +144,7 @@ def _merge_into(tx, *, source_id: int, target_id: int) -> None:
         tx.execute(f"UPDATE {table} SET film_id = ? WHERE film_id = ?", [target_id, source_id])
     tx.execute("UPDATE film_external_ids SET film_id = ? WHERE film_id = ? AND source = 'letterboxd'",
                [target_id, source_id])
+    clear_film_metadata(tx, source_id)
     tx.execute("DELETE FROM film_external_ids WHERE film_id = ?", [source_id])
     tx.execute("DELETE FROM watched_films WHERE film_id = ?", [source_id])
     tx.execute("DELETE FROM film_ratings WHERE film_id = ?", [source_id])
@@ -160,13 +165,22 @@ def _candidate_json(c: FilmCandidate) -> dict:
 class MatchingRunner:
     """Matches pending films in a background thread, one run at a time."""
 
-    def __init__(self, db: Database, provider_factory):
+    def __init__(self, db: Database, provider_factory, on_finish=None):
         self._db = db
         self._provider_factory = provider_factory
+        # Called after each run that ended normally, e.g. to start fetching metadata.
+        self._on_finish = on_finish
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self.last_error: str | None = None
         self.processed = 0
+        self._stop = threading.Event()
+
+    def stop(self, timeout: float = 10.0) -> None:
+        """Ask a running match to finish its current film and stop (used at shutdown)."""
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
 
     @property
     def running(self) -> bool:
@@ -174,7 +188,7 @@ class MatchingRunner:
 
     def start(self) -> bool:
         with self._lock:
-            if self.running:
+            if self.running or self._stop.is_set():
                 return False
             self._thread = threading.Thread(target=self.run, name="matching", daemon=True)
             self._thread.start()
@@ -196,6 +210,8 @@ class MatchingRunner:
                 if not ids:
                     break
                 for film_id in ids:
+                    if self._stop.is_set():
+                        return
                     try:
                         match_film(self._db, provider, film_id)
                     except ProviderError as exc:
@@ -210,3 +226,5 @@ class MatchingRunner:
             close = getattr(provider, "close", None)
             if close:
                 close()
+        if self._on_finish is not None:
+            self._on_finish()

@@ -72,6 +72,53 @@ export interface MatchingStatus {
   counts: Partial<Record<MatchStatus, number>>;
 }
 
+export interface PersonLink { person_id: number; name: string; profile_path: string | null }
+
+export interface CreditRow extends PersonLink {
+  credit_type: "cast" | "crew"; department: string | null; job: string | null; character: string | null;
+  billing_order: number | null; episode_count: number | null;
+}
+
+/** One fact with its provenance: where it came from, and how much to trust it (0–1). */
+export interface FactRow {
+  value_text: string; value_num: number | null; value_date: string | null; entity_id: string | null;
+  qualifiers: { year?: number; place?: string; currency?: string; country?: string; for_work?: string };
+  source: string; source_url: string | null; confidence: number; retrieved_at: string;
+}
+
+export interface ImageRow { kind: "poster" | "backdrop"; file_path: string; width: number | null; height: number | null; language: string | null }
+
+export interface FilmMetadata {
+  film_id: number;
+  media_type: "movie" | "tv" | null;
+  enrichment: { source: string; status: "done" | "not_found" | "failed"; error: string | null; fetched_at: string }[];
+  key_crew: { job: string; people: PersonLink[] }[];
+  cast: CreditRow[];
+  crew: CreditRow[];
+  facts: Record<string, FactRow[]>;
+  images: { posters: ImageRow[]; stills: ImageRow[] };
+  coverage: Record<string, number> | null;
+}
+
+export interface Person {
+  id: number; name: string; profile_path: string | null; known_for_department: string | null;
+  gender: string | null; tmdb_url: string | null;
+  credits: {
+    film_id: number; title: string; year: number | null; poster_path: string | null;
+    credit_type: "cast" | "crew"; department: string | null; job: string | null; character: string | null;
+    billing_order: number | null; watched: boolean;
+  }[];
+}
+
+export type PersonRole = "director" | "cast" | "writer" | "cinematographer" | "composer" | "editor";
+export interface TopPerson { id: number; name: string; profile_path: string | null; films: number; avg_rating: number | null; rated: number }
+
+export interface EnrichmentStatus {
+  running: boolean; stage: "tmdb" | "wikidata" | null; processed: number; last_error: string | null;
+  matched_films: number; tmdb_pending: number; wikidata_enabled: boolean;
+  counts: Record<string, Partial<Record<"done" | "not_found" | "failed", number>>>;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -128,8 +175,20 @@ export const api = {
   },
   matchingStatus: (userId?: number) => request<MatchingStatus>(`/api/matching/status${userId ? `?user_id=${userId}` : ""}`),
   runMatching: () => request<{ started: boolean }>("/api/matching/run", { method: "POST" }),
+  metadata: (filmId: number) => request<FilmMetadata>(`/api/films/${filmId}/metadata`),
+  refreshMetadata: (filmId: number) =>
+    request<{ started: boolean }>(`/api/films/${filmId}/metadata/refresh`, { method: "POST" }),
+  person: (id: number, userId?: number) => request<Person>(`/api/people/${id}${userId ? `?user_id=${userId}` : ""}`),
+  topPeople: (userId: number, role: PersonRole, limit = 12) =>
+    request<TopPerson[]>(`/api/users/${userId}/people?role=${role}&limit=${limit}`),
+  enrichmentStatus: (userId?: number) =>
+    request<EnrichmentStatus>(`/api/enrichment/status${userId ? `?user_id=${userId}` : ""}`),
+  runEnrichment: () => request<{ started: boolean }>("/api/enrichment/run", { method: "POST" }),
 };
 
 const IMAGE_BASE = "https://image.tmdb.org/t/p";
-export const posterUrl = (path: string | null, size: "w185" | "w342" | "w500" | "w780" = "w342") =>
+export const posterUrl = (path: string | null, size: "w185" | "w342" | "w500" | "w780" | "w1280" = "w342") =>
+  path ? `${IMAGE_BASE}/${size}${path}` : null;
+/** Headshots use TMDB's profile sizes. */
+export const profileUrl = (path: string | null, size: "w45" | "w185" | "h632" = "w185") =>
   path ? `${IMAGE_BASE}/${size}${path}` : null;

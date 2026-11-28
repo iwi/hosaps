@@ -8,7 +8,7 @@
      api/          HTTP routes (thin)
      importers/    Letterboxd export → validated rows → DB
      matching/     (title, year) → canonical TMDB film
-     metadata/     provider clients behind interfaces (TMDB now; Wikidata, IMDb later)
+     metadata/     providers behind interfaces (TMDB, Wikidata), storage, background enrichment
      questions/    (Phase 3) question generation & verification
      game/         (Phase 4–5) game engine, scoring, rooms
      db/           DuckDB connection, migrations, backups
@@ -39,12 +39,12 @@
 - **Background run:** matching runs in a background thread after each import and resumes after a restart.
 - **Duplicates:** if two imported titles resolve to the same TMDB film, they are merged into one canonical record.
 
-**Metadata providers sit behind interfaces** (`metadata/providers/base.py`), so sources can be swapped or added. Phase 2 plan:
-- **TMDB:** full credits, images, runtime, genres.
-- **Wikidata:** awards, aspect ratio, colour, filming locations, and cross-links between IDs.
-- **IMDb non-commercial datasets (optional):** bulk credits, character names and alternative titles, queried directly by DuckDB.
-
-Every fact will be stored with its source, retrieval time and confidence. Missing information is left missing, never invented.
+**Metadata providers sit behind interfaces** (`metadata/models.py`, `metadata/providers/`), so sources can be swapped or added. Providers return source-neutral records (`FilmDetails`, `Credit`, `Fact`, `Image`), and `metadata/service.py` stores them.
+- **TMDB** (`FilmDetailsProvider`): one request per film (`append_to_response=credits,images,external_ids,keywords`; `aggregate_credits` for TV) gives cast, crew, runtime, genres, companies, countries, languages, budget, keywords, posters, stills, and the film's IMDb and Wikidata ids.
+- **Wikidata** (`FactsProvider`): `wbgetentities`, 50 films per request, then one request per 50 labels (cached). It adds aspect ratio, colour, film format, awards and nominations with their year, filming and story locations, box office, budget, source works, series and sequels. Films whose TMDB record has no Wikidata id are found by IMDb id (`haswbstatement:P345`), only when exactly one item matches.
+- **Background enrichment:** after matching finishes, and at startup, `EnrichmentRunner` fetches films without metadata, alternating a TMDB batch and a Wikidata batch so facts show up during the run. A full first run for about 1,350 films takes around 8 minutes. It stops cleanly on shutdown and resumes at the next start. Stored details are dropped if the film was re-matched while they were being fetched.
+- **Provenance:** every fact keeps its source, a link to check it, its retrieval time and a confidence score. Missing information stays missing, and nothing is inferred.
+- **Not used yet:** MusicBrainz (soundtrack and song data; its film coverage is thin) and the IMDb non-commercial datasets (bulk credits and alternative titles), which add little now that TMDB credits are in.
 
 **No passwords yet.** Players are profiles. The frontend remembers the selected player in `localStorage`. Room codes plus per-player tokens arrive with multiplayer. Real authentication will be designed if Hosaps is ever hosted publicly.
 
@@ -66,5 +66,7 @@ data/               DuckDB file and backups (git-ignored)
 ## Known limitations
 
 - **Letterboxd sync is manual:** players re-upload a fresh export to update their history.
-- **Films not on TMDB can't be enriched:** some shorts, TV and obscure works fall in this group. Players can skip them, and they'll be excluded from question generation.
+- **Films not on TMDB can't be enriched:** some shorts and obscure works fall in this group. Players can skip them, and they'll be excluded from question generation.
+- **Metadata quality varies:** fame drives coverage. Classics have awards and technical facts; obscure films may have only TMDB credits. Wikidata facts without references score lower so later phases can prefer well-sourced facts.
+- **Story, quotes, trivia and soundtracks aren't in the database yet:** no reliable structured source covers them. They are planned for the Phase 6 AI questions, grounded in fetched source text.
 - **Docker isn't tested yet:** the app is Docker-compatible (one process plus a data volume), but Docker isn't installed on the development machine.

@@ -2,7 +2,7 @@
 
 **How well do you really know the films you've watched?**
 
-Hosaps is a film quiz built from your own Letterboxd viewing history. Import your export, and Hosaps matches every film to a canonical record. Later phases add metadata, question generation, solo and multiplayer games.
+Hosaps is a film quiz built from your own Letterboxd viewing history. Import your export, and Hosaps matches every film to a canonical record, then gathers its cast, crew, technical details, awards and images, recording where each fact came from. Later phases add question generation, solo and multiplayer games.
 
 The full product specification is in [`hosaps prompt.md`](hosaps%20prompt.md).
 
@@ -11,8 +11,8 @@ The full product specification is in [`hosaps prompt.md`](hosaps%20prompt.md).
 | Phase | Scope | State |
 |---|---|---|
 | 1. Foundation | Project setup, DuckDB + migrations, player profiles, Letterboxd CSV import, TMDB film matching, collection browsing | **Done** |
-| 2. Metadata | Cast/crew, technical data, images, provenance (TMDB + Wikidata) | Next |
-| 3. Question engine | Deterministic questions, types, difficulty, hints | — |
+| 2. Metadata | Cast/crew, technical data, awards, images, provenance (TMDB + Wikidata) | **Done** |
+| 3. Question engine | Deterministic questions, types, difficulty, hints | Next |
 | 4. Solo mode | Game flow, scoring, results, stats | — |
 | 5. Multiplayer | Rooms, WebSockets, shared films, competitive/co-op/head-to-head | — |
 | 6. Advanced | AI questions, Film Brain, achievements, daily challenge, Elo | — |
@@ -43,7 +43,7 @@ No export yet? Select all the files in [`sample_data/letterboxd-sample/`](sample
 make test                   # backend pytest + frontend typecheck
 ```
 
-The tests cover CSV parsing and validation, ZIP handling, idempotent re-imports, film resolution across players, TMDB matching and duplicate merging, database constraints, the TMDB client (mocked HTTP) and the API end to end. The tests never call the real TMDB.
+The tests cover CSV parsing and validation, ZIP handling, idempotent re-imports, film resolution across players, TMDB matching (films and TV series) and duplicate merging, metadata parsing and storage (TMDB details, Wikidata claims, ranks and qualifiers), the enrichment runner, database constraints, the HTTP clients (mocked) and the API end to end. The tests never call TMDB or Wikidata.
 
 ## Documentation
 
@@ -55,5 +55,6 @@ The tests cover CSV parsing and validation, ZIP handling, idempotent re-imports,
 ## Data sources and attribution
 
 - **Letterboxd:** the player's own data export only. Letterboxd's API is restricted to approved partners, and scraping is against its terms, so Hosaps doesn't use either.
-- **TMDB:** film matching, titles and posters. *This product uses the TMDB API but is not endorsed or certified by TMDB.* The TMDB API is free for non-commercial use.
-- **Wikidata (CC0)** and **IMDb non-commercial datasets** are planned for Phase 2. See the architecture doc.
+- **TMDB:** film matching, titles, posters, stills, cast and crew, runtime, genres, companies, budget. *This product uses the TMDB API but is not endorsed or certified by TMDB.* The TMDB API is free for non-commercial use.
+- **Wikidata (CC0):** aspect ratio, colour, film format, awards and nominations, filming and story locations, box office, adaptations and sequels. No key needed.
+- Not used yet: MusicBrainz (soundtracks) and the IMDb non-commercial datasets. See the architecture doc.

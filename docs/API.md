@@ -42,3 +42,22 @@ Query parameters for `/api/users/{id}/films`:
 - `sort`: one of `recent`, `title`, `year`, `year_asc`, `rating`, `watches`.
 - `decade`: e.g. `1970`.
 - `limit` and `offset`: paging.
+
+## Metadata and people
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/films/{film_id}/metadata` | Everything fetched for a film: `key_crew` (director, writers, cinematographer, composer… in display order), `cast` (with characters; episode counts for TV), full `crew`, `facts` grouped by type, `images` (`posters`, `stills`), `enrichment` (what was fetched from each source, and when) and `coverage` (counts used to decide which questions are possible) |
+| POST | `/api/films/{film_id}/metadata/refresh` | Fetch the film's metadata again. 409 if the film isn't matched |
+| GET | `/api/people/{person_id}?user_id=` | A person and all their credits on films in Hosaps; `watched` marks the player's films |
+| GET | `/api/users/{id}/people?role=&limit=` | The people behind most of a player's films, with the player's average rating for their films. `role`: `director`, `cast` (top 15 billed), `writer`, `cinematographer`, `composer`, `editor` |
+| GET | `/api/enrichment/status?user_id=` | Background fetching progress: `running`, `stage` (`tmdb` or `wikidata`), `matched_films`, `tmdb_pending`, counts per source and status, `last_error` |
+| POST | `/api/enrichment/run` | Start fetching metadata for films that don't have it yet |
+
+Each fact looks like:
+
+```json
+{"value_text": "Palme d'Or", "value_num": null, "value_date": null, "entity_id": "Q179808",
+ "qualifiers": {"year": 2018}, "source": "wikidata",
+ "source_url": "https://www.wikidata.org/wiki/Q…#P166", "confidence": 0.85, "retrieved_at": "…"}
+```
