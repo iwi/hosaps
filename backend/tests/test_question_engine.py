@@ -146,3 +146,18 @@ def test_story_questions(db, user_id):
 
     [(prompt,)] = q(db, "SELECT prompt FROM questions WHERE dedupe_key = ?", [f"keywords_to_film:{ids['Stalker']}"])
     assert prompt.startswith("Which film do these plot keywords describe") and sum(k in prompt for k in ("zone", "wish", "meteorite", "guide", "dystopia")) == 4
+
+
+def test_image_questions_reach_hard_and_expert(db, user_id):
+    build(db, user_id)
+    generate(db)
+    levels = dict(q(db, """SELECT template, list(DISTINCT difficulty) FROM questions WHERE category = 'images' GROUP BY 1"""))
+    assert levels["still_close"] == ["expert"] and levels["still_detail"] == ["hard"]
+    assert levels["poster"] == ["easy"] and levels["poster_detail"] == ["hard"]
+    close = json.loads(q(db, "SELECT payload FROM questions WHERE template = 'still_close' LIMIT 1")[0][0])
+    crop = close["image"]["crop"]
+    assert crop["zoom"] == 3.0 and 0.3 <= crop["x"] <= 0.7 and close["image"]["path"].endswith("-2.jpg")
+
+    quiz = service.build_quiz(db, user_id, count=5, categories=["images"], difficulty="expert", seed=1)
+    assert quiz["questions"] and {x["difficulty"] for x in quiz["questions"]} <= {"hard", "expert"}
+    assert quiz["off_level"] == sum(x["difficulty"] != "expert" for x in quiz["questions"])

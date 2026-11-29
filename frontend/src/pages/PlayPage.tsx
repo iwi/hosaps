@@ -19,7 +19,7 @@ function Chip({ on, children, onClick, disabled }: { on: boolean; children: Reac
   );
 }
 
-function Setup({ onStart }: { onStart: (q: QuizQuestion[], maxPoints: number) => void }) {
+function Setup({ onStart }: { onStart: (q: QuizQuestion[], maxPoints: number, offLevel: number) => void }) {
   const { playerId } = usePlayer();
   const config = useQuery({ queryKey: ["quiz-config"], queryFn: api.quizConfig });
   const stats = useQuery({ queryKey: ["bank-stats", playerId], queryFn: () => api.bankStats(playerId!) });
@@ -35,7 +35,7 @@ function Setup({ onStart }: { onStart: (q: QuizQuestion[], maxPoints: number) =>
       difficulty: level === "mixed" ? null : level,
       category_difficulty: advanced ? perCategory : undefined,
     }),
-    onSuccess: (quiz) => onStart(quiz.questions, quiz.max_points),
+    onSuccess: (quiz) => onStart(quiz.questions, quiz.max_points, quiz.off_level),
   });
 
   if (config.isLoading || stats.isLoading) return <Loading />;
@@ -157,7 +157,7 @@ function Results({ questions, results, maxPoints, onAgain }: {
 export default function PlayPage() {
   const { playerId } = usePlayer();
   const qc = useQueryClient();
-  const [quiz, setQuiz] = useState<{ questions: QuizQuestion[]; maxPoints: number } | null>(null);
+  const [quiz, setQuiz] = useState<{ questions: QuizQuestion[]; maxPoints: number; offLevel: number } | null>(null);
   const [index, setIndex] = useState(0);
   const [results, setResults] = useState<AnswerResult[]>([]);
   const [done, setDone] = useState(false);
@@ -167,7 +167,7 @@ export default function PlayPage() {
     qc.invalidateQueries({ queryKey: ["bank-stats"] });
   };
 
-  if (!quiz) return <Setup onStart={(questions, maxPoints) => setQuiz({ questions, maxPoints })} />;
+  if (!quiz) return <Setup onStart={(questions, maxPoints, offLevel) => setQuiz({ questions, maxPoints, offLevel })} />;
   if (quiz.questions.length === 0) {
     return (
       <div className="max-w-xl">
@@ -189,6 +189,12 @@ export default function PlayPage() {
         </div>
         <span className="tabular text-brass">{score.toLocaleString()}</span>
       </div>
+      {index === 0 && results.length === 0 && quiz.offLevel > 0 && (
+        <p className="mb-6 text-sm text-warn">
+          {quiz.offLevel === quiz.questions.length ? "None" : `${quiz.offLevel} of ${quiz.questions.length}`} of these questions
+          {quiz.offLevel === quiz.questions.length ? " are" : " aren't"} at the difficulty you chose; there weren't enough, so the nearest levels fill in.
+        </p>
+      )}
       <QuestionCard key={q.id} q={q} index={index} total={quiz.questions.length} userId={playerId!}
                     isLast={index === quiz.questions.length - 1}
                     onAnswered={(r) => setResults((rs) => [...rs, r])}

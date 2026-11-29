@@ -96,8 +96,11 @@ def candidates(db: Database, user_id: int, categories: list[str] | None, types: 
 
 
 def pick(cands: list[Candidate], count: int, wanted: dict[str, str | None], rng: random.Random) -> list[Candidate]:
-    """Choose `count` questions: the requested difficulty first (nearest levels if short), unseen
-    before seen, no film twice, and a spread of categories and templates."""
+    """Choose `count` questions: the requested difficulty first, unseen before seen, no film twice,
+    and a spread of categories and templates.
+
+    Matching the requested level wins over variety: the nearest level is used up (relaxing the
+    template and film limits if needed) before moving one level further away."""
     def distance(c: Candidate) -> int:
         target = wanted.get(c.category)
         return 0 if target is None else abs(DIFFICULTIES.index(c.level) - DIFFICULTIES.index(target))
@@ -113,20 +116,26 @@ def pick(cands: list[Candidate], count: int, wanted: dict[str, str | None], rng:
     used_templates: dict[str, int] = defaultdict(int)
     order = list(by_category)
     rng.shuffle(order)
-    for relax in (False, True):  # second pass allows repeats if the collection is small
-        progress = True
-        while len(chosen) < count and progress:
-            progress = False
-            for cat in order:
-                queue = by_category[cat]
-                for i, c in enumerate(queue):
-                    if not relax and (used_films & set(c.films) or used_templates[c.template] >= per_template):
-                        continue
-                    chosen.append(queue.pop(i))
-                    used_films |= set(c.films)
-                    used_templates[c.template] += 1
-                    progress = True
-                    break
-                if len(chosen) == count:
-                    break
+    for tier in sorted({distance(c) for c in cands}):
+        # 0: spread films and templates; 1: allow repeated templates; 2: allow repeated films too.
+        for relax in (0, 1, 2):
+            progress = True
+            while len(chosen) < count and progress:
+                progress = False
+                for cat in order:
+                    queue = by_category[cat]
+                    for i, c in enumerate(queue):
+                        if distance(c) > tier:
+                            break  # the queue is sorted by distance
+                        if relax < 2 and used_films & set(c.films):
+                            continue
+                        if relax < 1 and used_templates[c.template] >= per_template:
+                            continue
+                        chosen.append(queue.pop(i))
+                        used_films |= set(c.films)
+                        used_templates[c.template] += 1
+                        progress = True
+                        break
+                    if len(chosen) == count:
+                        break
     return chosen

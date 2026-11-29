@@ -132,7 +132,7 @@ export interface QuizQuestion {
   difficulty: Difficulty; points: number; hint_count: number;
   payload: {
     options?: QuestionOption[];
-    image?: { path: string; kind: "backdrop" | "poster" | "profile" };
+    image?: { path: string; kind: "backdrop" | "poster" | "profile"; crop?: { x: number; y: number; zoom: number } };
     items?: { id: string; text: string; poster: string | null }[];
     left?: { id: string; text: string }[];
     right?: { id: string; text: string }[];
@@ -266,7 +266,7 @@ export const api = {
   newQuiz: (userId: number, body: {
     count: number; categories?: string[]; difficulty?: Difficulty | null;
     category_difficulty?: Record<string, Difficulty>; types?: QuestionType[];
-  }) => request<{ questions: QuizQuestion[]; available: number; requested: number; max_points: number }>(
+  }) => request<{ questions: QuizQuestion[]; available: number; requested: number; off_level: number; max_points: number }>(
     `/api/users/${userId}/quiz`, json(body)),
   hints: (questionId: number, upto: number) => request<Hint[]>(`/api/questions/${questionId}/hints?upto=${upto}`),
   answer: (questionId: number, body: { user_id: number; response: QuizResponse; hints_used: number }) =>

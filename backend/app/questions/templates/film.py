@@ -441,14 +441,25 @@ def tagline(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
 def image_questions(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
     film = ctx.films[fid]
     out = []
-    for kind, paths, level, prompt in (
-        ("still", ctx.stills.get(fid, []), "medium", "Which film is this still from?"),
-        ("poster", ctx.textless_posters.get(fid, []), "easy", "Which film is this poster for?"),
-    ):
+    stills, posters = ctx.stills.get(fid, []), ctx.textless_posters.get(fid, [])
+    # (template, image, level, prompt, zoom): harder variants show a close-up of a different image.
+    variants = [
+        ("still", stills[:1], "medium", "Which film is this still from?", None),
+        ("poster", posters[:1], "easy", "Which film is this poster for?", None),
+        ("still_detail", stills[1:2], "hard", "Which film is this close-up from?", 2.2),
+        ("still_close", stills[2:3], "expert", "Which film is this close-up from?", 3.0),
+        ("poster_detail", posters[1:2] or posters[:1], "hard", "Which film's poster is this detail from?", 2.5),
+    ]
+    for kind, paths, level, prompt, zoom in variants:
         if not paths:
             continue
         key = f"{kind}:{fid}"
         rng = rng_for(key)
+        is_still = kind.startswith("still")
+        image = {"path": paths[0], "kind": "backdrop" if is_still else "poster"}
+        if zoom:
+            # Stay near the middle, where the subject usually is, so the close-up stays answerable.
+            image["crop"] = {"x": round(rng.uniform(0.3, 0.7), 2), "y": round(rng.uniform(0.3, 0.7), 2), "zoom": zoom}
         distractors = ctx.distractor_films(rng, fid)
         if len(distractors) < 3:
             continue
@@ -457,12 +468,13 @@ def image_questions(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
         director = ctx.crew[fid].get("Director", [])
         out.append(finish(QuestionDraft(
             dedupe_key=key, template=kind, category="images", question_type="image", difficulty=level,
-            prompt=prompt, payload={"image": {"path": paths[0], "kind": "backdrop" if kind == "still" else "poster"},
-                                    "options": options},
-            answer={"option": correct}, explanation=f"This {kind} is from {film.label}.", film_ids=[fid],
+            prompt=prompt, payload={"image": image, "options": options},
+            answer={"option": correct},
+            explanation=f"This {'still' if is_still else 'poster'}{' detail' if zoom else ''} is from {film.label}.",
+            film_ids=[fid],
             evidence=[Evidence("film", fid, field="image", value=paths[0])],
-            sources=[SourceRef("tmdb", f"Images of {film.label} on TMDB", f"{film.tmdb_url}/images/{'backdrops' if kind == 'still' else 'posters'}" if film.tmdb_url else None)],
-            confidence=ctx.tmdb_reliability * (0.95 if kind == "still" else 1.0), correct_text=film.label,
+            sources=[SourceRef("tmdb", f"Images of {film.label} on TMDB", f"{film.tmdb_url}/images/{'backdrops' if is_still else 'posters'}" if film.tmdb_url else None)],
+            confidence=ctx.tmdb_reliability * (0.95 if is_still else 1.0), correct_text=film.label,
             distractors=labels,
             hints=text_hints([f"Directed by {director[0][1]}." if director else None,
                               eliminate_hint(rng, options, correct)]),
@@ -473,9 +485,11 @@ def image_questions(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
 def who_is_this(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
     film = ctx.films[fid]
     out = []
-    for c, character in _usable_cast(ctx, fid, 2):
-        if not c.profile_path:
-            continue
+    # Leads are medium; supporting actors (billed 3rd to 8th, at most two per film) are hard.
+    supporting = [(c, ch) for c, ch in _usable_cast(ctx, fid, 8) if c.order >= 2 and c.profile_path][:2]
+    leads = [(c, ch) for c, ch in _usable_cast(ctx, fid, 2) if c.profile_path]
+    for c, character in leads + supporting:
+        level = "medium" if c.order < 2 else "hard"
         key = f"who_is_this:{c.person_id}"  # one per person, wherever they appear
         rng = rng_for(key)
         distractors = ctx.distractor_people(rng, "cast", {c.person_id}, film.year, gender=c.gender)
@@ -484,7 +498,7 @@ def who_is_this(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
         names = [ctx.people[p][0] for p in distractors]
         options, correct = choice_options(rng, c.name, names)
         out.append(finish(QuestionDraft(
-            dedupe_key=key, template="who_is_this", category="images", question_type="image", difficulty="medium",
+            dedupe_key=key, template="who_is_this", category="images", question_type="image", difficulty=level,
             prompt="Who is this actor?", payload={"image": {"path": c.profile_path, "kind": "profile"}, "options": options},
             answer={"option": correct}, explanation=f"This is {c.name}, who played {character} in {film.label}.",
             film_ids=[fid], evidence=[Evidence("credit", fid, person_id=c.person_id, job="cast", character=c.character)],

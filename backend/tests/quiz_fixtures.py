@@ -52,7 +52,7 @@ def build(db, user_id) -> dict[str, int]:
             source="tmdb", external_id=str(tmdb), credits=credits,
             facts=[Fact("runtime", value_text=f"{100 + tmdb % 60} min", value_num=100 + tmdb % 60)]
             + [Fact("keyword", value_text=k) for k in KEYWORDS.get(title, [])],
-            images=[Image("backdrop", f"/still-{tmdb}.jpg"), Image("poster", f"/poster-{tmdb}.jpg")],
+            images=[*(Image("backdrop", f"/still-{tmdb}-{n}.jpg") for n in range(3)), Image("poster", f"/poster-{tmdb}.jpg")],
         ))
         persist_wikidata_facts(db, fid, [Fact("color", value_text=colour, confidence=0.85)])
     return ids

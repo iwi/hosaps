@@ -162,7 +162,13 @@ export default function QuestionCard({ q, index, total, userId, onAnswered, onNe
       {q.payload.image && (
         <div className={`mt-6 overflow-hidden rounded-sm ring-1 ring-line bg-ink-3 ${
           q.payload.image.kind === "backdrop" ? "aspect-video" : "w-48 sm:w-56 aspect-[2/3]"}`}>
-          <img src={imageUrl(q.payload.image)!} alt="Identify this" className="size-full object-cover" />
+          <img src={imageUrl(q.payload.image)!} alt="Identify this"
+               className="size-full object-cover transition-transform duration-700"
+               style={q.payload.image.crop ? {
+                 // A close-up until answered, then the whole image.
+                 transform: `scale(${result ? 1 : q.payload.image.crop.zoom})`,
+                 transformOrigin: `${q.payload.image.crop.x * 100}% ${q.payload.image.crop.y * 100}%`,
+               } : undefined} />
         </div>
       )}
       {q.payload.films && (

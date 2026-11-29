@@ -67,7 +67,7 @@ Each fact looks like:
 | Method | Path | |
 |---|---|---|
 | GET | `/api/questions/config` | Categories, question types, difficulty levels and the scoring rules |
-| POST | `/api/users/{id}/quiz` | A personalised set of questions. Body: `count` (1–50), `categories`, `difficulty` (global, or null for mixed), `category_difficulty` (per category), `types`, `seed`. Answers are never included. Each question has its personal `difficulty`, `points` and `hint_count` |
+| POST | `/api/users/{id}/quiz` | A personalised set of questions. Body: `count` (1–50), `categories`, `difficulty` (global, or null for mixed), `category_difficulty` (per category), `types`, `seed`. Answers are never included. Each question has its personal `difficulty`, `points` and `hint_count`; image questions may carry `image.crop` (`x`, `y`, `zoom`) to show a close-up. `off_level` counts questions that missed the requested level because too few matched |
 | GET | `/api/questions/{id}/hints?upto=n` | The first *n* hints, weakest first. A hint may include `eliminate` (option ids to strike out) |
 | POST | `/api/questions/{id}/answer` | `{"user_id": 1, "response": …, "hints_used": 0}`. Checks, scores and records the answer, then reveals the correct answer, explanation, extra info, sources and films |
 | POST | `/api/questions/{id}/flag` | `{"user_id": 1, "reason": "incorrect" \| "ambiguous" \| "too_obscure" \| "other", "note": "…"}`. Takes the question out of play until reviewed |

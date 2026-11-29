@@ -59,7 +59,9 @@ def build_quiz(db: Database, user_id: int, *, count: int = 10, categories: list[
     wanted = {cat: (category_difficulty or {}).get(cat, difficulty) for cat in cats}
     chosen = selection.pick(cands, count, wanted, random.Random(seed))
     questions = [public_view(_load(db, c.id), c.level) for c in chosen]
-    return {"questions": questions, "available": len(cands), "requested": count,
+    # How many questions missed the requested level (the picker fills with the nearest levels).
+    off_level = sum(1 for c in chosen if wanted.get(c.category) not in (None, c.level))
+    return {"questions": questions, "available": len(cands), "requested": count, "off_level": off_level,
             "max_points": sum(q["points"] for q in questions)}
 
 
