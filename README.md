@@ -2,7 +2,7 @@
 
 **How well do you really know the films you've watched?**
 
-Hosaps is a film quiz built from your own Letterboxd viewing history. Import your export, and Hosaps matches every film to a canonical record, then gathers its cast, crew, technical details, awards and images, recording where each fact came from. From that it writes tens of thousands of verified quiz questions, personalised to how well you know each film. Solo games add speed and streak bonuses, results compared with your earlier games, personal statistics and a full answer history. Multiplayer comes next.
+Hosaps is a film quiz built from your own Letterboxd viewing history. Import your export, and Hosaps matches every film to a canonical record, then gathers its cast, crew, technical details, awards and images, recording where each fact came from. From that it writes tens of thousands of verified quiz questions, personalised to how well you know each film. Solo games add speed and streak bonuses, results compared with your earlier games, personal statistics and a full answer history. With friends, open a room: everyone plays on their own device, live, with questions only about films all of you have seen.
 
 The full product specification is in [`hosaps prompt.md`](hosaps%20prompt.md).
 
@@ -14,8 +14,8 @@ The full product specification is in [`hosaps prompt.md`](hosaps%20prompt.md).
 | 2. Metadata | Cast/crew, technical data, awards, images, provenance (TMDB + Wikidata) | **Done** |
 | 3. Question engine | Deterministic questions, 9 categories, 9 types, verification, personalised difficulty, hints, practice quiz | **Done** |
 | 4. Solo mode | Saved, resumable games; film filters; speed, streak and no-hint bonuses; results; personal stats; question history | **Done** |
-| 5. Multiplayer | Rooms, WebSockets, shared films, competitive/co-op/head-to-head | Next |
-| 6. Advanced | AI questions, Film Brain, achievements, daily challenge, Elo | — |
+| 5. Multiplayer | Rooms with codes, a shared-film overview, live play over WebSockets; competitive (steals, sudden death), cooperative (lives, rising difficulty) and head-to-head; reconnection | **Done** |
+| 6. Advanced | AI questions, Film Brain, achievements, daily challenge, Elo | Next |
 
 ## Quick start
 
@@ -34,6 +34,8 @@ make frontend               # http://localhost:5173
 ```
 
 Open http://localhost:5173, create a player and drop in your Letterboxd export. Matching, fetching film details and writing questions then run in the background (about 10 minutes for 1,400 films); after that, **Play** starts a quiz. To get the export: on letterboxd.com, go to **Settings → Data → Export your data**.
+
+**Multiplayer on your home network:** run `make frontend-lan` instead of `make frontend`. It prints this computer's network address (such as `http://192.168.0.173:5173`). Everyone on the same network opens that address on their own computer, you included, so invite links work. Each player then creates a profile and imports their own Letterboxd export. If others can't connect, allow port 5173 in your firewall (for example `sudo ufw allow 5173/tcp`) and local network access in any VPN.
 
 No export yet? Select all the files in [`sample_data/letterboxd-sample/`](sample_data/letterboxd-sample) and drop them in together. It's a synthetic 25-film history. It includes a deliberately fictional film, so you can see how unmatched films are handled.
 

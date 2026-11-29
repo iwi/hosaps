@@ -3,10 +3,11 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { BreakdownLine } from "../components/QuestionCard";
 import { Button, ErrorNote, Loading, PageTitle, Stat } from "../components/ui";
-import { api, type GameSummary, type QuizResponse, type ReviewedQuestion } from "../lib/api";
+import { api, type GameSummary, type QuizResponse, type ReviewedQuestion, type RoomMode } from "../lib/api";
+import { MODE_LABEL } from "../lib/rooms";
 import { usePlayer } from "../lib/player";
 
-const KIND = { base: "Answers", hint_penalty: "Hints", speed: "Speed bonus", streak: "Streak bonus", no_hint: "No-hint bonus" };
+const KIND = { base: "Answers", hint_penalty: "Hints", speed: "Speed bonus", streak: "Streak bonus", no_hint: "No-hint bonus", steal: "Steals", stolen: "Stolen from you" };
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 export const seconds = (ms: number | null | undefined) => (ms == null ? "–" : `${(ms / 1000).toFixed(1)}s`);
 
@@ -61,7 +62,7 @@ function QuestionRow({ q }: { q: ReviewedQuestion }) {
             {q.response_ms != null && ` · ${seconds(q.response_ms)}`}
           </span>
         </span>
-        <span className="tabular text-brass">{q.points ?? 0}</span>
+        <span className={`tabular ${q.answered ? "text-brass" : "text-paper-3"}`}>{q.answered ? q.points ?? 0 : "–"}</span>
       </button>
       {open && q.answered && <Reveal q={q} />}
     </li>
@@ -70,7 +71,7 @@ function QuestionRow({ q }: { q: ReviewedQuestion }) {
 
 function Comparison({ s }: { s: GameSummary }) {
   const c = s.comparison;
-  if (!c) return <p className="text-sm text-paper-3">Your first game. Play again to see how you compare.</p>;
+  if (!c) return <p className="text-sm text-paper-3">Your first game of this kind. Play again to see how you compare.</p>;
   const score = s.game.score;
   const diff = (a: number, b: number) => (a >= b ? `+${(a - b).toLocaleString()}` : `−${(b - a).toLocaleString()}`);
   return (
@@ -104,15 +105,16 @@ export default function GameResultsPage() {
   if (error) return <ErrorNote error={error} />;
   if (!s) return <Loading />;
   const g = s.game;
+  const room = g.mode !== "solo";
   return (
     <div className="max-w-3xl rise">
-      <PageTitle eyebrow={g.status === "finished" ? "Game complete" : `Game ${g.status}`}>
+      <PageTitle eyebrow={`${room ? `${MODE_LABEL[g.mode as RoomMode]} room · ` : ""}${g.status === "finished" ? "Game complete" : `Game ${g.status}`}`}>
         {g.score.toLocaleString()} points
       </PageTitle>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 mb-10">
         <Stat label="Correct" value={`${g.correct}/${g.question_count}`} hint={`${pct(g.accuracy)} accuracy`} />
         <Stat label="Base points" value={pct(g.max_points ? (s.by_kind.base ?? 0) / g.max_points : 0)} hint={`of ${g.max_points.toLocaleString()} available`} />
-        <Stat label="Bonuses" value={`+${((s.by_kind.speed ?? 0) + (s.by_kind.streak ?? 0) + (s.by_kind.no_hint ?? 0)).toLocaleString()}`} hint={s.config.bonuses ? "speed, streak, no hints" : "off for this game"} />
+        <Stat label="Bonuses" value={`+${((s.by_kind.speed ?? 0) + (s.by_kind.streak ?? 0) + (s.by_kind.no_hint ?? 0) + (s.by_kind.steal ?? 0)).toLocaleString()}`} hint={s.config.bonuses ? "speed, streak, no hints" : "off for this game"} />
         <Stat label="Average time" value={seconds(g.avg_response_ms)} hint="per answer" />
       </div>
 
@@ -149,8 +151,12 @@ export default function GameResultsPage() {
 
       <ErrorNote error={again.error} />
       <div className="mt-8 flex flex-wrap gap-3">
-        <Button onClick={() => again.mutate()} disabled={again.isPending}>Play again with these settings</Button>
-        <Link to="/play"><Button variant="ghost">New game</Button></Link>
+        {room ? (
+          <Link to="/rooms"><Button>New room</Button></Link>
+        ) : (
+          <Button onClick={() => again.mutate()} disabled={again.isPending}>Play again with these settings</Button>
+        )}
+        <Link to="/play"><Button variant="ghost">{room ? "Solo game" : "New game"}</Button></Link>
         <Link to="/stats"><Button variant="quiet">Your stats →</Button></Link>
       </div>
     </div>

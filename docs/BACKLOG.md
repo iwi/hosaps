@@ -2,6 +2,13 @@
 
 Agreed improvements that aren't scheduled into a phase yet.
 
+## Multiplayer extras
+
+The spec lists these optional mechanics; Phase 5 built steals and sudden death, and these are left:
+- **Wager rounds:** before a question, each player stakes some of their points, winning or losing the stake.
+- **Rematch:** start a new game in the same room with the same players, instead of opening a new room.
+- **Elo-style ratings** for competitive games (spec section 11), planned with Phase 6.
+
 ## Question difficulty can be changed
 
 Reported 2026-11-28: some questions are very easy but marked hard or expert. Difficulty is currently set per template (for example, every editor question is "expert" and every runtime question is "hard"), adjusted only by billing order and the player's relationship with the film. It doesn't reflect how famous the film or person actually is.

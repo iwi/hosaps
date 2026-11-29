@@ -104,6 +104,35 @@ Response shapes by question type:
 | GET | `/api/users/{id}/history?result=correct\|wrong&category=&limit=50&offset=0` | Every answer, newest first, with the question, correct answer, points and game |
 | GET | `/api/users/{id}/history/{attempt_id}` | One past answer: the question as shown, the player's response and the full reveal |
 
+## Multiplayer rooms
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/rooms` | `{"user_id": 1, "mode": "competitive"}` (or `cooperative`, `head_to_head`). Opens a room with you as host. Returns `code` and your `token`: keep it, it's how you rejoin |
+| POST | `/api/rooms/{code}/join` | `{"user_id": 2}`. Codes are case-insensitive. Returns `code` and `token`. 409 if the room is full (8 players, 2 head-to-head) or has started. Rejoining a room you're in issues a new token |
+| GET | `/api/rooms/{code}` | What anyone with the code may see: mode, status, who's in, and whether it's `joinable` |
+| GET | `/api/rooms/{code}/universe` | Needs `X-Room-Token`. The shared-film overview for the current players: `shared_films`, `available_questions`, `enough`, `directors`, `actors`, `decades`, `genres`, `top_rated`, `connections` |
+| GET | `/api/users/{id}/rooms` | The player's rooms, newest first |
+| WS | `/api/rooms/{code}/ws` | The live game (below) |
+
+**The WebSocket.** Send `{"type": "auth", "token": "…"}` first; a bad token gets `{"type": "error", "fatal": true}` and the socket closes. After that the server sends `{"type": "state", "state": {...}}` after every change. The state holds the phase (`lobby`, `countdown`, `question`, `reveal`, `finished`), the mode and settings, every player (connected, ready, score, streak, answered, eliminated, host), the current question (never its answer), the server's clock and the question's deadline, your own answer and hints, the reveal (right answer, explanation, sources, everyone's answers with their score breakdown, steals, who was knocked out), the team's score and lives (cooperative), and the final standings.
+
+Messages a player can send:
+
+| Message | Who | |
+|---|---|---|
+| `{"type": "ready", "ready": true}` | anyone, in the lobby | |
+| `{"type": "configure", "mode": "…", "config": {...}}` | host, in the lobby | Any of `categories` (null = all), `difficulty` (null = mixed, or climbing in cooperative), `count` (3–30), `time_limit` (10–90 s), `reveal_seconds` (3–30), `bonuses`, `steal`, `sudden_death`, `lives` (1–9). Everyone has to confirm they're ready again |
+| `{"type": "start"}` | host | Needs 2+ players (exactly 2 head-to-head), everyone else ready and connected, and at least 3 questions about shared films |
+| `{"type": "answer", "position": 0, "response": {...}}` | players still in the game | Response formats as for quizzes. One answer per question |
+| `{"type": "hint", "position": 0}` | before answering | The next hint arrives in your state; each costs 25% |
+| `{"type": "next"}` | host, during the reveal | Skip the rest of the reveal |
+| `{"type": "kick", "user_id": 2}` | host, in the lobby | |
+| `{"type": "leave"}` | anyone | |
+| `{"type": "ping"}` | anyone | Keeps the connection alive; answered with `pong` |
+
+Requests that don't fit the moment get `{"type": "error", "message": "…"}` and change nothing.
+
 ## AI plot questions
 
 | Method | Path | |

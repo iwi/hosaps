@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import ai, films, games, imports, metadata, questions, users
+from app.api import ai, films, games, imports, metadata, questions, rooms, users
 from app.api.deps import AppState
 from app.config import Settings, get_settings
 from app.db import Database
@@ -18,6 +18,8 @@ from app.questions.engine import QuestionRunner
 from app.ai.llm import ClaudeLLM
 from app.ai.service import AIQuestionRunner
 from app.ai.wikipedia import WikipediaClient
+from app.rooms import service as room_service
+from app.rooms.engine import RoomHub
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -33,6 +35,9 @@ def create_app(settings: Settings | None = None, provider_factory=None, facts_fa
         state = AppState(settings=settings, db=db, matcher=None,  # type: ignore[arg-type]
                          provider_factory=provider_factory, facts_factory=facts_factory)
         state.questions = QuestionRunner(db)
+        # Games that were mid-play when the server stopped can't be resumed; lobbies can.
+        room_service.abandon_unfinished(db)
+        state.rooms = RoomHub(db, time_scale=settings.room_time_scale)
         state.ai = AIQuestionRunner(
             db,
             llm_factory or (lambda: ClaudeLLM(api_key=settings.anthropic_api_key, model=settings.ai_model)),
@@ -57,6 +62,7 @@ def create_app(settings: Settings | None = None, provider_factory=None, facts_fa
                 # Nothing to fetch: still re-verify the bank and fill any gaps.
                 state.start_questions()
         yield
+        state.rooms.stop()
         state.matcher.stop()
         state.enricher.stop()
         state.questions.stop()
@@ -87,6 +93,7 @@ def create_app(settings: Settings | None = None, provider_factory=None, facts_fa
     app.include_router(questions.router)
     app.include_router(ai.router)
     app.include_router(games.router)
+    app.include_router(rooms.router)
     return app
 
 

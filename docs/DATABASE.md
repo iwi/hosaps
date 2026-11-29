@@ -144,8 +144,20 @@ Migration `0006_games.sql`.
 
 Statistics and history are computed from `question_attempts`, `game_answers` and `games`; there are no aggregate tables to keep in step.
 
-### Coming in later phases
+## Schema (Phase 5: multiplayer)
 
-These tables follow the specification's entity list:
-- **Phase 5 (multiplayer):** `game_players`, `game_events` (append-only), `multiplayer_rooms`, building on the Phase 4 game tables.
-- **Phase 6:** `player_statistics`, `achievements`, `player_achievements`.
+Migrations `0007_scoring_kinds.sql` and `0008_rooms.sql`.
+
+| Table | Purpose | Key |
+|---|---|---|
+| `multiplayer_rooms` | One per room: `code` (unique), current host, mode (`competitive`, `cooperative`, `head_to_head`), `config` JSON (categories, difficulty, count, time limit, reveal time, bonuses, steal, sudden death, lives), status (`lobby`, `playing`, `finished`, `abandoned`), shared films at the start, team score and lives left (cooperative), why it ended, timestamps | `id` |
+| `room_players` | Who is in a room: the SHA-256 hash of their token, when they joined and left, their `games` row once it starts, final score and rank, and the question that knocked them out (sudden death) | (`room_id`, `user_id`) |
+| `room_events` | Append-only log: created, joined, left, removed, connected, disconnected, started, question_closed, finished, with JSON detail | `id` |
+
+Each player in a room gets an ordinary `games` row (`mode` set to the room's mode) with the same `game_questions`, so results, statistics and history work the same for room games. `scoring_events.kind` also allows `steal` and `stolen`; DuckDB can't change a CHECK constraint, so `0007` rebuilds that table.
+
+`multiplayer_rooms.host_user_id` has no foreign key: the host changes when the host leaves, and DuckDB can't update a foreign-key column on a row other tables reference (see the DuckDB notes above).
+
+### Coming in Phase 6
+
+`player_statistics`, `achievements`, `player_achievements`, and an Elo-style rating for competitive games.

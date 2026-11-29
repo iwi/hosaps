@@ -17,8 +17,11 @@ function imageUrl(img: NonNullable<QuizQuestion["payload"]["image"]>) {
 
 // --- answer inputs --------------------------------------------------------------
 
-function Options({ q, eliminated, value, onChange, result }: {
-  q: QuizQuestion; eliminated: Set<string>; value: string | null; onChange: (v: string) => void; result?: AnswerResult;
+/** Enough of a result to mark the inputs: the right answer. */
+type Marked = Pick<AnswerResult, "correct_answer">;
+
+function Options({ q, eliminated, value, onChange, result, locked }: {
+  q: QuizQuestion; eliminated: Set<string>; value: string | null; onChange: (v: string) => void; result?: Marked; locked?: boolean;
 }) {
   const options = q.payload.options ?? [];
   const tf = q.question_type === "true_false";
@@ -32,7 +35,7 @@ function Options({ q, eliminated, value, onChange, result }: {
           ? isAnswer ? "border-ok bg-ok/10 text-paper" : picked ? "border-bad bg-bad/10 text-paper" : "border-line text-paper-3"
           : picked ? "border-brass bg-brass/10 text-paper" : "border-line hover:border-paper-3 text-paper";
         return (
-          <button key={o.id} type="button" disabled={!!result || gone} onClick={() => onChange(o.id)}
+          <button key={o.id} type="button" disabled={!!result || locked || gone} onClick={() => onChange(o.id)}
                   aria-pressed={picked}
                   className={`text-left rounded-sm border px-4 py-3 text-sm transition-colors ${tone} ${gone ? "opacity-25 line-through" : ""}`}>
             {o.text}
@@ -43,8 +46,8 @@ function Options({ q, eliminated, value, onChange, result }: {
   );
 }
 
-function Ordering({ q, value, onChange, result }: {
-  q: QuizQuestion; value: string[]; onChange: (v: string[]) => void; result?: AnswerResult;
+function Ordering({ q, value, onChange, result, locked }: {
+  q: QuizQuestion; value: string[]; onChange: (v: string[]) => void; result?: Marked; locked?: boolean;
 }) {
   const items = Object.fromEntries((q.payload.items ?? []).map((i) => [i.id, i]));
   const move = (i: number, d: number) => {
@@ -63,7 +66,7 @@ function Ordering({ q, value, onChange, result }: {
             <span className="tabular text-paper-3 w-4">{i + 1}</span>
             {items[id]?.poster && <img src={posterUrl(items[id].poster, "w185")!} alt="" className="w-7 rounded-sm" />}
             <span className="flex-1 min-w-0 truncate">{items[id]?.text}</span>
-            {!result && (
+            {!result && !locked && (
               <span className="flex gap-1">
                 <button type="button" aria-label={`Move ${items[id]?.text} up`} disabled={i === 0} onClick={() => move(i, -1)}
                         className="px-2 py-0.5 border border-line rounded-sm disabled:opacity-30 hover:border-paper-3">↑</button>
@@ -81,8 +84,8 @@ function Ordering({ q, value, onChange, result }: {
   );
 }
 
-function Matching({ q, value, onChange, result }: {
-  q: QuizQuestion; value: Record<string, string>; onChange: (v: Record<string, string>) => void; result?: AnswerResult;
+function Matching({ q, value, onChange, result, locked }: {
+  q: QuizQuestion; value: Record<string, string>; onChange: (v: Record<string, string>) => void; result?: Marked; locked?: boolean;
 }) {
   const right = q.payload.right ?? [];
   const want = result?.correct_answer.pairs;
@@ -94,7 +97,7 @@ function Matching({ q, value, onChange, result }: {
           <li key={l.id} className={`grid sm:grid-cols-2 gap-2 items-center rounded-sm border px-3 py-2 text-sm ${
             ok === null ? "border-line" : ok ? "border-ok bg-ok/10" : "border-bad bg-bad/10"}`}>
             <span>{l.text}</span>
-            <select value={value[l.id] ?? ""} disabled={!!result} aria-label={`Match for ${l.text}`}
+            <select value={value[l.id] ?? ""} disabled={!!result || locked} aria-label={`Match for ${l.text}`}
                     onChange={(e) => onChange({ ...value, [l.id]: e.target.value })}
                     className="bg-ink border border-line rounded-sm px-2 py-1.5 text-sm">
               <option value="" disabled>Choose…</option>
@@ -108,15 +111,90 @@ function Matching({ q, value, onChange, result }: {
   );
 }
 
+/** The question's picture or film strip. A close-up opens out once the answer is shown. */
+export function QuestionMedia({ q, revealed }: { q: QuizQuestion; revealed: boolean }) {
+  return (
+    <>
+      {q.payload.image && (
+        <div className={`mt-6 overflow-hidden rounded-sm ring-1 ring-line bg-ink-3 ${
+          q.payload.image.kind === "backdrop" ? "aspect-video" : "w-48 sm:w-56 aspect-[2/3]"}`}>
+          <img src={imageUrl(q.payload.image)!} alt="Identify this"
+               className="size-full object-cover transition-transform duration-700"
+               style={q.payload.image.crop ? {
+                 // A close-up until answered, then the whole image.
+                 transform: `scale(${revealed ? 1 : q.payload.image.crop.zoom})`,
+                 transformOrigin: `${q.payload.image.crop.x * 100}% ${q.payload.image.crop.y * 100}%`,
+               } : undefined} />
+        </div>
+      )}
+      {q.payload.films && (
+        <ul className="mt-6 grid grid-cols-3 gap-3 max-w-md">
+          {q.payload.films.map((f) => (
+            <li key={f.id} className="text-xs text-paper-2">
+              <div className="aspect-[2/3] rounded-sm overflow-hidden bg-ink-3 ring-1 ring-line mb-1">
+                {f.poster && <img src={posterUrl(f.poster, "w185")!} alt="" className="size-full object-cover" />}
+              </div>
+              {f.label}
+            </li>
+          ))}
+        </ul>
+      )}
+
+    </>
+  );
+}
+
+/** The input for any question type. `locked` freezes it (answer sent, waiting for the others). */
+export function AnswerInput({ q, response, onChange, eliminated, result, locked }: {
+  q: QuizQuestion; response: QuizResponse | null; onChange: (r: QuizResponse) => void; eliminated: Set<string>;
+  result?: Marked; locked?: boolean;
+}) {
+  const setResponse = onChange;
+  const off = !!result || !!locked;
+  return (
+    <>
+        {q.payload.options && (
+          <Options q={q} eliminated={eliminated} result={result} locked={locked}
+                   value={response && "option" in response ? response.option : null}
+                   onChange={(option) => setResponse({ option })} />
+        )}
+        {q.question_type === "free_text" && (
+          <input autoFocus disabled={off} aria-label="Your answer"
+                 placeholder={q.payload.input === "character" ? "Character name" : "Full name"}
+                 value={response && "text" in response ? response.text : ""}
+                 onChange={(e) => setResponse({ text: e.target.value })}
+                 className="w-full bg-ink border border-line rounded-sm px-4 py-3 focus:border-brass outline-none" />
+        )}
+        {q.question_type === "closest" && (
+          <label className="flex items-center gap-3">
+            <input type="number" autoFocus disabled={off} inputMode="numeric" aria-label="Your answer"
+                   min={q.payload.min} max={q.payload.max} step={q.payload.step ?? 1}
+                   value={response && "value" in response && Number.isFinite(response.value) ? response.value : ""}
+                   onChange={(e) => setResponse({ value: e.target.value === "" ? NaN : Number(e.target.value) })}
+                   className="w-40 bg-ink border border-line rounded-sm px-4 py-3 tabular focus:border-brass outline-none" />
+            <span className="text-paper-3 text-sm">{q.payload.unit}</span>
+          </label>
+        )}
+        {q.question_type === "ordering" && response && "order" in response && (
+          <Ordering q={q} value={response.order} result={result} locked={locked} onChange={(order) => setResponse({ order })} />
+        )}
+        {q.question_type === "matching" && response && "pairs" in response && (
+          <Matching q={q} value={response.pairs} result={result} locked={locked} onChange={(pairs) => setResponse({ pairs })} />
+        )}
+
+    </>
+  );
+}
+
 // --- the card ---------------------------------------------------------------------
 
-function initialResponse(q: QuizQuestion): QuizResponse | null {
+export function initialResponse(q: QuizQuestion): QuizResponse | null {
   if (q.question_type === "ordering") return { order: (q.payload.items ?? []).map((i) => i.id) };
   if (q.question_type === "matching") return { pairs: {} };
   return null;
 }
 
-function ready(q: QuizQuestion, r: QuizResponse | null): boolean {
+export function ready(q: QuizQuestion, r: QuizResponse | null): boolean {
   if (!r) return false;
   if ("pairs" in r) return Object.keys(r.pairs).length === (q.payload.left ?? []).length;
   if ("text" in r) return r.text.trim().length > 0;
@@ -125,7 +203,7 @@ function ready(q: QuizQuestion, r: QuizResponse | null): boolean {
 }
 
 const KIND_LABEL: Record<string, string> = {
-  base: "Answer", hint_penalty: "Hints", speed: "Speed", streak: "Streak", no_hint: "No hints",
+  base: "Answer", hint_penalty: "Hints", speed: "Speed", streak: "Streak", no_hint: "No hints", steal: "Steal", stolen: "Stolen",
 };
 
 /** "Answer 300 · Speed +75 · Streak +60 · No hints +30". */
@@ -187,60 +265,10 @@ export default function QuestionCard({ q, index, total, userId, onAnswered, onNe
 
       <h2 className="font-display text-2xl sm:text-3xl font-light leading-snug">{q.prompt}</h2>
 
-      {q.payload.image && (
-        <div className={`mt-6 overflow-hidden rounded-sm ring-1 ring-line bg-ink-3 ${
-          q.payload.image.kind === "backdrop" ? "aspect-video" : "w-48 sm:w-56 aspect-[2/3]"}`}>
-          <img src={imageUrl(q.payload.image)!} alt="Identify this"
-               className="size-full object-cover transition-transform duration-700"
-               style={q.payload.image.crop ? {
-                 // A close-up until answered, then the whole image.
-                 transform: `scale(${result ? 1 : q.payload.image.crop.zoom})`,
-                 transformOrigin: `${q.payload.image.crop.x * 100}% ${q.payload.image.crop.y * 100}%`,
-               } : undefined} />
-        </div>
-      )}
-      {q.payload.films && (
-        <ul className="mt-6 grid grid-cols-3 gap-3 max-w-md">
-          {q.payload.films.map((f) => (
-            <li key={f.id} className="text-xs text-paper-2">
-              <div className="aspect-[2/3] rounded-sm overflow-hidden bg-ink-3 ring-1 ring-line mb-1">
-                {f.poster && <img src={posterUrl(f.poster, "w185")!} alt="" className="size-full object-cover" />}
-              </div>
-              {f.label}
-            </li>
-          ))}
-        </ul>
-      )}
+      <QuestionMedia q={q} revealed={!!result} />
 
       <form className="mt-6" onSubmit={(e) => { e.preventDefault(); if (!result && ready(q, response)) submit.mutate(); }}>
-        {q.payload.options && (
-          <Options q={q} eliminated={eliminated} result={result}
-                   value={response && "option" in response ? response.option : null}
-                   onChange={(option) => setResponse({ option })} />
-        )}
-        {q.question_type === "free_text" && (
-          <input autoFocus disabled={!!result} aria-label="Your answer"
-                 placeholder={q.payload.input === "character" ? "Character name" : "Full name"}
-                 value={response && "text" in response ? response.text : ""}
-                 onChange={(e) => setResponse({ text: e.target.value })}
-                 className="w-full bg-ink border border-line rounded-sm px-4 py-3 focus:border-brass outline-none" />
-        )}
-        {q.question_type === "closest" && (
-          <label className="flex items-center gap-3">
-            <input type="number" autoFocus disabled={!!result} inputMode="numeric" aria-label="Your answer"
-                   min={q.payload.min} max={q.payload.max} step={q.payload.step ?? 1}
-                   value={response && "value" in response && Number.isFinite(response.value) ? response.value : ""}
-                   onChange={(e) => setResponse({ value: e.target.value === "" ? NaN : Number(e.target.value) })}
-                   className="w-40 bg-ink border border-line rounded-sm px-4 py-3 tabular focus:border-brass outline-none" />
-            <span className="text-paper-3 text-sm">{q.payload.unit}</span>
-          </label>
-        )}
-        {q.question_type === "ordering" && response && "order" in response && (
-          <Ordering q={q} value={response.order} result={result} onChange={(order) => setResponse({ order })} />
-        )}
-        {q.question_type === "matching" && response && "pairs" in response && (
-          <Matching q={q} value={response.pairs} result={result} onChange={(pairs) => setResponse({ pairs })} />
-        )}
+        <AnswerInput q={q} response={response} onChange={setResponse} eliminated={eliminated} result={result} />
 
         {hints.length > 0 && (
           <ul className="mt-5 space-y-1 border-l-2 border-brass/50 pl-3 text-sm text-paper-2">

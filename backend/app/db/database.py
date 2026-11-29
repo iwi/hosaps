@@ -9,6 +9,7 @@ so the API must run as one process (uvicorn without `--workers`).
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -29,6 +30,16 @@ class Database:
         self._write_lock = threading.RLock()
 
     def close(self) -> None:
+        # A worker thread may still be finishing a write (a room's last event at shutdown):
+        # give it a moment rather than failing.
+        for _ in range(40):
+            try:
+                self._conn.close()
+                return
+            except duckdb.Error as exc:
+                if "busy" not in str(exc):
+                    raise
+                time.sleep(0.05)
         self._conn.close()
 
     def cursor(self) -> duckdb.DuckDBPyConnection:

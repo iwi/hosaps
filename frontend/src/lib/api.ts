@@ -158,7 +158,7 @@ export interface AnswerResult {
 
 // --- Phase 4: games, statistics, history -------------------------------------------
 
-export type ScoreKind = "base" | "hint_penalty" | "speed" | "streak" | "no_hint";
+export type ScoreKind = "base" | "hint_penalty" | "speed" | "streak" | "no_hint" | "steal" | "stolen";
 export type Breakdown = Partial<Record<ScoreKind, number>>;
 
 export interface FilmFilter {
@@ -194,7 +194,7 @@ export interface GameAnswerResult extends AnswerResult {
 }
 
 export interface GameRow {
-  id: number; status: string; question_count: number; max_points: number; started_at: string; finished_at: string | null;
+  id: number; mode: "solo" | RoomMode; status: string; question_count: number; max_points: number; started_at: string; finished_at: string | null;
   score: number; answered: number; correct: number; accuracy: number; avg_response_ms: number | null; config: GameConfig;
 }
 
@@ -229,7 +229,11 @@ export interface PlayerStats {
   weakest_category: (Accuracy & { category: string; label: string }) | null;
   by_difficulty: (Accuracy & { difficulty: Difficulty })[];
   by_decade: (Accuracy & { decade: number })[];
-  over_time: { id: number; finished_at: string; question_count: number; max_points: number; score: number; accuracy: number }[];
+  over_time: {
+    id: number; mode: string; finished_at: string; question_count: number; max_points: number; score: number;
+    /** Points from answers alone, after hint penalties: never more than max_points. */
+    answer_points: number; accuracy: number;
+  }[];
   people: { actors: PersonStat[]; directors: PersonStat[] };
   missed_films: { id: number; title: string; year: number | null; poster_path: string | null; answered: number; wrong: number }[];
 }
@@ -283,6 +287,74 @@ export interface AIStatus {
     films: number; input_tokens: number; output_tokens: number; cost_usd: number; proposed: number;
     kept: number; avg_cost_per_film: number | null;
   };
+}
+
+
+// --- Phase 5: multiplayer rooms --------------------------------------------------------
+
+export type RoomMode = "competitive" | "cooperative" | "head_to_head";
+
+export interface RoomConfig {
+  categories: string[] | null; difficulty: Difficulty | null; count: number; time_limit: number;
+  reveal_seconds: number; bonuses: boolean; steal: boolean; sudden_death: boolean; lives: number;
+}
+
+export interface RoomPlayer {
+  user_id: number; name: string; connected: boolean; ready: boolean; left: boolean; score: number; correct: number;
+  streak: number; eliminated_at: number | null; answered: boolean; is_host: boolean; in_game: boolean;
+}
+
+export interface RoomResult {
+  user_id: number; name: string; response: QuizResponse; correct: boolean; credit: number; points: number;
+  breakdown: Breakdown; response_ms: number; hints_used: number;
+}
+
+export interface RoomStanding {
+  user_id: number; name: string; score: number; correct: number; rank: number; game_id: number;
+  eliminated_at: number | null; left: boolean;
+}
+
+/** Everything a player may see of a room, sent by the server after every change. */
+export interface RoomState {
+  code: string; mode: RoomMode; config: RoomConfig; phase: "lobby" | "countdown" | "question" | "reveal" | "finished";
+  host_user_id: number; you: number; server_now: number; paused: boolean;
+  scoring: { base_points: Record<Difficulty, number>; steal_share: number };
+  players: RoomPlayer[]; shared_films: number | null; available_questions: number | null;
+  position: number; total: number; game_id: number | null;
+  deadline?: number;
+  question?: QuizQuestion;
+  hints?: Hint[];
+  my_answer?: { response: QuizResponse; hints_used: number; response_ms: number; correct?: boolean };
+  reveal?: Pick<AnswerResult, "correct_answer" | "correct_text" | "explanation" | "extra_info" | "sources" | "films"> & {
+    results: RoomResult[]; missed: string[]; first_correct: number | null; team_correct: boolean | null;
+    steals: { from: number; to: number; points: number }[]; eliminated: number[];
+  };
+  team?: { score: number; lives: number; lives_max: number; streak: number };
+  finished?: { reason: string; standings: RoomStanding[]; team_score: number | null; lives_left: number | null };
+}
+
+export interface RoomTicket { code: string; token: string; user_id: number }
+
+export interface RoomInfo {
+  code: string; mode: RoomMode; status: "lobby" | "playing" | "finished" | "abandoned";
+  players: { user_id: number; display_name: string }[]; joinable: boolean;
+}
+
+export interface SharedUniverse {
+  players: { user_id: number; display_name: string; films: number }[];
+  shared_films: number; available_questions: number; enough: boolean;
+  directors: { id: number; name: string; profile_path: string | null; films: number }[];
+  actors: { id: number; name: string; profile_path: string | null; films: number }[];
+  decades: { decade: number; films: number }[];
+  genres: { name: string; films: number }[];
+  top_rated: { id: number; title: string; year: number | null; poster_path: string | null; average: number; ratings: number }[];
+  connections: string[];
+}
+
+export interface RecentRoom {
+  code: string; mode: RoomMode; status: RoomInfo["status"]; created_at: string; finished_at: string | null;
+  end_reason: string | null; team_score: number | null; final_score: number | null; final_rank: number | null;
+  game_id: number | null; players: number;
 }
 
 export class ApiError extends Error {
@@ -394,6 +466,13 @@ export const api = {
     return request<{ total: number; items: HistoryItem[] }>(`/api/users/${userId}/history?${qs}`);
   },
   historyItem: (userId: number, attemptId: number) => request<HistoryDetail>(`/api/users/${userId}/history/${attemptId}`),
+  createRoom: (userId: number, mode: RoomMode) => request<RoomTicket>("/api/rooms", json({ user_id: userId, mode })),
+  joinRoom: (code: string, userId: number) =>
+    request<RoomTicket>(`/api/rooms/${encodeURIComponent(code)}/join`, json({ user_id: userId })),
+  roomInfo: (code: string) => request<RoomInfo>(`/api/rooms/${encodeURIComponent(code)}`),
+  roomUniverse: (code: string, token: string) =>
+    request<SharedUniverse>(`/api/rooms/${encodeURIComponent(code)}/universe`, { headers: { "X-Room-Token": token } }),
+  myRooms: (userId: number) => request<RecentRoom[]>(`/api/users/${userId}/rooms`),
 };
 
 const IMAGE_BASE = "https://image.tmdb.org/t/p";

@@ -15,6 +15,7 @@ from app.metadata.providers.wikidata import WikidataClient
 from app.metadata.service import EnrichmentRunner
 from app.questions.engine import QuestionRunner
 from app.ai.service import AIQuestionRunner
+from app.rooms.engine import RoomHub
 
 
 def close_provider(provider: object) -> None:
@@ -33,6 +34,7 @@ class AppState:
     enricher: EnrichmentRunner | None = None
     questions: QuestionRunner | None = None
     ai: AIQuestionRunner | None = None
+    rooms: RoomHub | None = None
 
     def provider(self) -> FilmSearchProvider:
         """The film search provider (TMDB in production, a fake in tests)."""

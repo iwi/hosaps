@@ -9,6 +9,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    proxy: { "/api": apiUrl },
+    // ws: room games use a WebSocket under /api.
+    proxy: { "/api": { target: apiUrl, ws: true } },
   },
 });

@@ -112,7 +112,8 @@ def start(db: Database, user_id: int, *, count: int, categories: list[str] | Non
               "films": film_filter.__dict__, "off_level": quiz["off_level"]}
     with db.transaction() as tx:
         # A player has one game in progress at a time: starting another abandons the old one.
-        tx.execute("UPDATE games SET status = 'abandoned', finished_at = now() WHERE user_id = ? AND status = 'active'",
+        tx.execute("""UPDATE games SET status = 'abandoned', finished_at = now()
+                      WHERE user_id = ? AND status = 'active' AND mode = 'solo'""",
                    [user_id])
         game_id = tx.execute(
             """INSERT INTO games (user_id, config, scoring, question_count, max_points)
@@ -224,12 +225,12 @@ def abandon(db: Database, game_id: int, user_id: int) -> None:
 
 def active(db: Database, user_id: int) -> dict | None:
     row = db.cursor().execute(
-        "SELECT id FROM games WHERE user_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1", [user_id]).fetchone()
+        "SELECT id FROM games WHERE user_id = ? AND status = 'active' AND mode = 'solo' ORDER BY id DESC LIMIT 1", [user_id]).fetchone()
     return view(db, row[0]) if row else None
 
 
 _TOTALS = """
-    SELECT g.id, g.user_id, g.status, g.question_count, g.max_points, g.started_at, g.finished_at, g.config,
+    SELECT g.id, g.user_id, g.mode, g.status, g.question_count, g.max_points, g.started_at, g.finished_at, g.config,
            COALESCE(sum(ga.total_points), 0) AS score,
            count(ga.position) AS answered,
            COALESCE(sum(CASE WHEN a.is_correct THEN 1 ELSE 0 END), 0) AS correct,
@@ -285,8 +286,8 @@ def summary(db: Database, game_id: int) -> dict:
             c["correct"] += 1 if it["correct"] else 0
 
     others = rows_as_dicts(db.cursor().execute(
-        _TOTALS + " WHERE g.user_id = ? AND g.status = 'finished' AND g.id <> ? GROUP BY ALL ORDER BY g.id",
-        [g["user_id"], game_id]))
+        _TOTALS + " WHERE g.user_id = ? AND g.status = 'finished' AND g.id <> ? AND g.mode = ? GROUP BY ALL ORDER BY g.id",
+        [g["user_id"], game_id, g["mode"]]))
     comparison = None
     if others:
         scores = [o["score"] for o in others]
@@ -305,7 +306,7 @@ def summary(db: Database, game_id: int) -> dict:
                                     default=None),
         }
     return {
-        "game": {k: totals[k] for k in ("id", "status", "question_count", "max_points", "started_at", "finished_at",
+        "game": {k: totals[k] for k in ("id", "mode", "status", "question_count", "max_points", "started_at", "finished_at",
                                         "score", "answered", "correct", "accuracy", "avg_response_ms")},
         "config": g["config"], "scoring": g["scoring"], "by_kind": by_kind,
         "categories": sorted(categories.values(), key=lambda c: -c["answered"]),

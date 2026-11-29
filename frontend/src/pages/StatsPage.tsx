@@ -5,6 +5,7 @@ import { Button, ErrorNote, Loading, PageTitle, Stat } from "../components/ui";
 import { api, posterUrl, profileUrl, type HistoryItem, type PersonStat, type PlayerStats } from "../lib/api";
 import { usePlayer } from "../lib/player";
 import { Reveal, seconds } from "./GameResultsPage";
+import { MODE_LABEL } from "../lib/rooms";
 
 const pct = (n: number | null | undefined) => (n == null ? "–" : `${Math.round(n * 100)}%`);
 const date = (s: string) => new Date(s).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -32,8 +33,10 @@ function ScoreLine({ games }: { games: PlayerStats["over_time"] }) {
   const [hover, setHover] = useState<number | null>(null);
   if (games.length < 2) return <p className="text-sm text-paper-3">Play a couple of games to see a trend.</p>;
   const W = 600, H = 160, P = 24;
-  const share = games.map((g) => (g.max_points ? g.score / g.max_points : 0));
-  const max = Math.max(1.5, ...share);
+  // Points from answers as a share of what was available: bonuses and steals are left out, so
+  // the line stays between 0% and 100% (they're listed in the hover details instead).
+  const share = games.map((g) => (g.max_points ? Math.min(1, Math.max(0, g.answer_points / g.max_points)) : 0));
+  const max = 1;
   const x = (i: number) => P + (i * (W - 2 * P)) / (games.length - 1);
   const y = (v: number) => H - P - (v / max) * (H - 2 * P);
   const path = share.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
@@ -41,7 +44,7 @@ function ScoreLine({ games }: { games: PlayerStats["over_time"] }) {
   return (
     <figure>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img"
-           aria-label="Score as a share of the base points available, per game">
+           aria-label="Points from answers as a share of those available, per game">
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
             <line x1={P} x2={W - P} y1={y(t)} y2={y(t)} className="stroke-line" strokeWidth={1} />
@@ -57,8 +60,8 @@ function ScoreLine({ games }: { games: PlayerStats["over_time"] }) {
         ))}
       </svg>
       <figcaption className="text-xs text-paper-3 h-4">
-        {h ? `${date(h.finished_at)} · ${h.score.toLocaleString()} points (${pct(h.score / h.max_points)} of base, bonuses included) · ${pct(h.accuracy)} right`
-           : "Score as a share of the base points available; above 100% means bonuses. Hover a point for details."}
+        {h ? `${date(h.finished_at)} · ${pct(h.answer_points / h.max_points)} of the points available · ${h.score.toLocaleString()} points with bonuses · ${pct(h.accuracy)} right`
+           : "Points from your answers as a share of those available (bonuses not included). Hover a point for details."}
       </figcaption>
     </figure>
   );
@@ -181,7 +184,7 @@ function Games() {
             <td className="py-2"><Link to={`/games/${g.id}`} className="hover:text-brass">{date(g.finished_at ?? g.started_at)}</Link></td>
             <td className="py-2 tabular">{g.question_count}</td>
             <td className="py-2 text-paper-3 text-xs hidden sm:table-cell">
-              {[g.config.difficulty ?? "mixed", g.config.categories?.length ? `${g.config.categories.length} categor${g.config.categories.length > 1 ? "ies" : "y"}` : "all categories",
+              {[g.mode !== "solo" ? MODE_LABEL[g.mode] : null, g.config.difficulty ?? "mixed", g.config.categories?.length ? `${g.config.categories.length} categor${g.config.categories.length > 1 ? "ies" : "y"}` : "all categories",
                 g.config.films && Object.values(g.config.films).some((v) => (Array.isArray(v) ? v.length : v)) ? "chosen films" : null,
               ].filter(Boolean).join(" · ")}
             </td>

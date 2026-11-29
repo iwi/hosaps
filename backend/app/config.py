@@ -51,6 +51,10 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    # Multiplayer: multiplies every room timer (question time, reveal, countdown). Tests use a
+    # small value so games run in a fraction of a second; leave at 1 otherwise.
+    room_time_scale: float = 1.0
+
     @property
     def tmdb_configured(self) -> bool:
         return bool(self.tmdb_api_token or self.tmdb_api_key)

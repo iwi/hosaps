@@ -11,6 +11,8 @@ import PlayPage from "./pages/PlayPage";
 import QuestionBankPage from "./pages/QuestionBankPage";
 import PlayersPage from "./pages/PlayersPage";
 import ReviewMatchesPage from "./pages/ReviewMatchesPage";
+import RoomPage from "./pages/RoomPage";
+import RoomsPage from "./pages/RoomsPage";
 import StatsPage from "./pages/StatsPage";
 
 export default function App() {
@@ -31,6 +33,8 @@ export default function App() {
             <Route path="/play" element={<PlayPage />} />
             <Route path="/play/:gameId" element={<PlayPage />} />
             <Route path="/games/:gameId" element={<GameResultsPage />} />
+            <Route path="/rooms" element={<RoomsPage />} />
+            <Route path="/rooms/:code" element={<RoomPage />} />
             <Route path="/stats" element={<StatsPage />} />
             <Route path="/stats/:tab" element={<StatsPage />} />
             <Route path="/questions" element={<QuestionBankPage />} />

@@ -2,7 +2,7 @@
 
 ```
  Browser (React + TS + Tailwind, Vite)
-     │  /api (HTTP; WebSockets from Phase 5)
+     │  /api (HTTP, and a WebSocket per player in a multiplayer room)
      ▼
  FastAPI backend ── single process ──────────────────────────────
      api/          HTTP routes (thin)
@@ -13,6 +13,7 @@
      ai/           AI plot questions: Wikipedia plot fetcher, Claude client, generate-and-check pipeline
      games/        solo games: start, answer in order, resume, results compared with earlier games
      stats/        personal statistics and answer history, computed in DuckDB from individual answers
+     rooms/        multiplayer: rooms, codes and tokens, shared films (service); live game state and timers (engine)
      db/           DuckDB connection, migrations, backups
      ▼
  DuckDB file (data/hosaps.duckdb)
@@ -61,6 +62,14 @@
 - **Hints** are progressive and template-specific (initials, another film by the same person, the decade, a range, striking out two wrong options). Each costs 25% of the points, up to 75%.
 - **Scoring** (`questions/scoring.py`) is configurable: easy 100, medium 200, hard 300, expert 500, times partial credit, minus 25% per hint (at most 75%). In games, correct answers can also earn bonuses, as shares of the points before hints: up to +25% for speed (full within 5 seconds, nothing after 30), +10% per correct answer in a row before it (up to +50%), and +10% without hints. A game stores its scoring rules and every component of every score (`scoring_events`), so old results stay explainable when the rules change.
 - **Solo games** (`games/service.py`) fix their questions and each question's difficulty when they start, so a game can be paused and resumed, and its results replayed exactly. Answers must come in order; each one is also a normal question attempt, so statistics don't depend on games. A player has one game in progress; starting another abandons it. Film filters (release years, genres, rating range, liked only, hand-picked films) limit questions to ones whose films all pass. Results compare the score with the player's other finished games: best, average, rank, previous game and the best game of the same length.
+- **Multiplayer rooms** (`rooms/`). A host opens a room and shares its five-character code (no 0/O or 1/I/L). Joining returns a secret token; only its SHA-256 hash is stored. The browser keeps it per tab (so two tabs can be two players) and sends it as the first WebSocket message and in an `X-Room-Token` header, never in a URL.
+  - **Shared films:** questions use only films every player has watched and that are matched; a question qualifies only if all its films are shared. The lobby shows the shared-film overview: counts, common directors, actors, decades and genres, the highest-rated shared films, and connections (a film you split over, ratings you agree on, films you all liked, how much of the smallest collection is shared, the oldest shared film). With fewer than 5 questions available, it says why and the host can change the settings.
+  - **Same questions for everyone:** in a room each question is played at its own difficulty, without the personal adjustment solo play uses. Questions any player has seen come last.
+  - **Central state:** each room being played is a `LiveRoom` in the backend process (`rooms/engine.py`), with an `asyncio` lock so messages are handled one at a time. The server owns the clock (response times are measured there, fixing the solo limitation for multiplayer), checks every answer and scores it. After every change each connected player is sent a full snapshot of what they may see: never the answer before the reveal, and no score changes while a question is open, since they'd show who was right.
+  - **Never stuck:** a question closes when every connected player still in the game has answered, or when its timer runs out (30 s by default, 20 s head-to-head). The answer shows for 8 s, then the next question starts by itself; the host can skip ahead. A disconnected player just misses questions. If everyone disconnects, the room pauses before the next question and resumes when someone returns; after 10 minutes with nobody connected, a game in progress is closed. If the host leaves or disconnects, the next connected player becomes host.
+  - **Reconnecting:** reloading the page reconnects with the saved token and gets the current snapshot, so nothing is lost. A player who lost their token rejoins with the code (rejoining issues a new token and invalidates the old one).
+  - **Modes:** *competitive*: everyone answers, game bonuses apply (speed, streak, no hints), with optional *steals* (the fastest right answer takes 25% of the question's points from each wrong answer, never below zero) and *sudden death* (a wrong or missed answer knocks you out; the game ends with one player left). *Cooperative*: one team score; difficulty climbs from easy to expert unless the host fixes one; the team loses a life when fewer than half of those who answered are right, and the game ends at zero lives. *Head-to-head*: two players; only the first right answer scores, a wrong answer locks you out of that question, and the question closes as soon as someone is right.
+  - **Records:** each player gets their own `games` row with the room's questions, so room answers appear in their results, stats and history. Every score component is a `scoring_events` row (`steal` and `stolen` included), and `room_events` logs joins, leaves, disconnections, questions and the end. Rooms that were mid-game when the server stopped are closed at startup (their timers lived in memory); lobbies survive.
 - **Statistics** (`stats/service.py`) are computed on request from individual answers: accuracy by category, difficulty and decade, response times, score over time, actors recognised (from the credits questions rest on), directors whose films the player knows, and films missed most.
 - **Runs automatically:** after metadata fetching finishes, and at startup, the bank is re-verified and new questions are written in the background. A first run over about 1,350 films writes around 46,000 questions in about 40 seconds; later runs take about 15 seconds.
 
@@ -71,7 +80,7 @@
 - **Kept questions** go into the bank like any other (category Story & Characters, template `ai_plot`, confidence 0.8). Their evidence is the hash of the source text, so if the text changes they are retired.
 - **Cost control:** runs never start by themselves. The Questions page starts a run for 5, 25 or 100 films (best-known films first), shows progress and cost, and every film's token usage and cost are logged in `ai_generation_log`. Model: Claude Opus 5.5, with server-side refusal fallbacks enabled.
 
-**No passwords yet.** Players are profiles. The frontend remembers the selected player in `localStorage`. Room codes plus per-player tokens arrive with multiplayer. Real authentication will be designed if Hosaps is ever hosted publicly.
+**No passwords yet.** Players are profiles. The frontend remembers the selected player in `localStorage`. A room is protected by its code plus per-player tokens, but anyone who can reach the server can pick any profile. Real authentication will be designed if Hosaps is ever hosted publicly.
 
 ## Repository layout
 
@@ -93,7 +102,9 @@ data/               DuckDB file and backups (git-ignored)
 - **Letterboxd sync is manual:** players re-upload a fresh export to update their history.
 - **Films not on TMDB can't be enriched:** some shorts and obscure works fall in this group. Players can skip them, and they'll be excluded from question generation.
 - **Metadata quality varies:** fame drives coverage. Classics have awards and technical facts; obscure films may have only TMDB credits. Wikidata facts without references score lower so later phases can prefer well-sourced facts.
-- **Response times come from the browser:** the speed bonus trusts the time the frontend measures. That's fine for solo play; multiplayer will time answers on the server.
+- **Solo response times come from the browser:** the solo speed bonus trusts the time the frontend measures. Rooms time answers on the server.
+- **Rooms live in one process:** live room state is in memory, so the backend must stay a single process (it already must, for DuckDB), and a restart ends games in progress.
+- **Room timing includes network delay:** a player on a slow connection loses a fraction of a second on the speed bonus.
 - **Achievements aren't built yet:** they're in Phase 6, and can be computed from the answers and games already stored.
 - **Story, quotes, trivia and soundtracks aren't in the database yet:** no reliable structured source covers them. They are planned for the Phase 6 AI questions, grounded in fetched source text.
 - **Docker isn't tested yet:** the app is Docker-compatible (one process plus a data volume), but Docker isn't installed on the development machine.

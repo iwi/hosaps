@@ -60,7 +60,8 @@ def overview(db: Database, user_id: int) -> dict:
            WHERE a.user_id = ? AND f.year IS NOT NULL GROUP BY 1 ORDER BY 1""", [user_id]))
 
     over_time = rows_as_dicts(cur.execute(
-        """SELECT g.id, g.finished_at, g.question_count, g.max_points, sum(ga.total_points) AS score, avg(a.credit) AS accuracy
+        """SELECT g.id, g.mode, g.finished_at, g.question_count, g.max_points, sum(ga.total_points) AS score,
+                  sum(a.points) AS answer_points, avg(a.credit) AS accuracy
            FROM games g JOIN game_answers ga ON ga.game_id = g.id JOIN question_attempts a ON a.id = ga.attempt_id
            WHERE g.user_id = ? AND g.status = 'finished' GROUP BY ALL ORDER BY g.finished_at""", [user_id]))
 
