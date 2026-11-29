@@ -49,10 +49,13 @@ def public_view(q: dict, level: str) -> dict:
 
 def build_quiz(db: Database, user_id: int, *, count: int = 10, categories: list[str] | None = None,
                difficulty: str | None = None, category_difficulty: dict[str, str] | None = None,
-               types: list[str] | None = None, seed: int | None = None) -> dict:
+               types: list[str] | None = None, seed: int | None = None, films: set[int] | None = None) -> dict:
+    """Pick questions for a player. `films` limits them to questions about those films only."""
     rel = selection.relationships(db, user_id)
     skill = selection.category_skill(db, user_id)
     cands = selection.candidates(db, user_id, categories, types)
+    if films is not None:
+        cands = [c for c in cands if set(c.films) <= films]
     for c in cands:
         c.level = selection.personal_difficulty(c.base, c.films, rel, skill.get(c.category))
     cats = categories or sorted({c.category for c in cands})
@@ -70,24 +73,27 @@ def hints(db: Database, question_id: int, upto: int) -> list[dict]:
     return q["hints"][:max(0, upto)]
 
 
-def answer(db: Database, question_id: int, user_id: int, response: dict, hints_used: int = 0) -> dict:
-    """Check, score and record an answer, then reveal the answer with its explanation and sources."""
+def answer(db: Database, question_id: int, user_id: int, response: dict, hints_used: int = 0,
+           level: str | None = None) -> dict:
+    """Check, score and record an answer, then reveal the answer with its explanation and sources.
+
+    `level` is the difficulty the player saw (a game fixes it when it starts); otherwise it's worked out now."""
     q = _load(db, question_id)
     checked = answers.check(q["question_type"], q["answer"], response)
-    level = _level_for(db, user_id, q)
+    level = level or _level_for(db, user_id, q)
     hints_used = max(0, min(hints_used, len(q["hints"])))
     score = points(level, checked.credit, hints_used)
     with db.transaction() as tx:
-        tx.execute(
+        attempt_id = tx.execute(
             """INSERT INTO question_attempts (question_id, user_id, response, is_correct, credit, difficulty, hints_used, points)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
             [question_id, user_id, json.dumps(response), checked.correct, checked.credit, level, hints_used, score],
-        )
+        ).fetchone()[0]
         tx.execute(
             "UPDATE questions SET times_used = times_used + 1, times_correct = times_correct + ? WHERE id = ?",
             [1 if checked.correct else 0, question_id],
         )
-    return {**reveal(db, q), "correct": checked.correct, "credit": checked.credit, "points": score,
+    return {**reveal(db, q), "attempt_id": attempt_id, "correct": checked.correct, "credit": checked.credit, "points": score,
             "difficulty": level, "hints_used": hints_used, "detail": checked.detail,
             "times_used": q["times_used"] + 1, "times_correct": q["times_correct"] + (1 if checked.correct else 0)}
 

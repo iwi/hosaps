@@ -1,8 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import {
-  api, posterUrl, profileUrl, type AnswerResult, type Hint, type QuizQuestion, type QuizResponse,
+  api, posterUrl, profileUrl, type AnswerResult, type Breakdown, type GameAnswerResult, type Hint, type QuizQuestion,
+  type QuizResponse,
 } from "../lib/api";
 import { Button, ErrorNote } from "./ui";
 
@@ -123,19 +124,44 @@ function ready(q: QuizQuestion, r: QuizResponse | null): boolean {
   return true;
 }
 
-export default function QuestionCard({ q, index, total, userId, onAnswered, onNext, isLast }: {
+const KIND_LABEL: Record<string, string> = {
+  base: "Answer", hint_penalty: "Hints", speed: "Speed", streak: "Streak", no_hint: "No hints",
+};
+
+/** "Answer 300 · Speed +75 · Streak +60 · No hints +30". */
+export function BreakdownLine({ parts }: { parts: Breakdown }) {
+  return (
+    <span className="tabular">
+      {Object.entries(parts).map(([k, v], i) => (
+        <span key={k}>{i > 0 && " · "}{KIND_LABEL[k] ?? k} {k === "base" ? v : v! > 0 ? `+${v}` : v}</span>
+      ))}
+    </span>
+  );
+}
+
+type Submit = (response: QuizResponse, hintsUsed: number, responseMs: number) => Promise<AnswerResult | GameAnswerResult>;
+
+export default function QuestionCard({ q, index, total, userId, onAnswered, onNext, isLast, submitAnswer }: {
   q: QuizQuestion; index: number; total: number; userId: number;
-  onAnswered: (r: AnswerResult) => void; onNext: () => void; isLast: boolean;
+  onAnswered: (r: AnswerResult | GameAnswerResult) => void; onNext: () => void; isLast: boolean;
+  /** How to send the answer; a game sends it to the game so bonuses apply. */
+  submitAnswer?: Submit;
 }) {
   const [response, setResponse] = useState<QuizResponse | null>(() => initialResponse(q));
   const [hints, setHints] = useState<Hint[]>([]);
   const [flagged, setFlagged] = useState<string | null>(null);
+  const shownAt = useRef(performance.now());  // for the speed bonus
   const hint = useMutation({
     mutationFn: () => api.hints(q.id, hints.length + 1),
     onSuccess: (h) => setHints(h),
   });
   const submit = useMutation({
-    mutationFn: () => api.answer(q.id, { user_id: userId, response: response!, hints_used: hints.length }),
+    mutationFn: () => {
+      const ms = Math.round(performance.now() - shownAt.current);
+      return submitAnswer
+        ? submitAnswer(response!, hints.length, ms)
+        : api.answer(q.id, { user_id: userId, response: response!, hints_used: hints.length });
+    },
     onSuccess: onAnswered,
   });
   const flag = useMutation({
@@ -143,6 +169,8 @@ export default function QuestionCard({ q, index, total, userId, onAnswered, onNe
     onSuccess: (_, reason) => setFlagged(reason),
   });
   const result = submit.data;
+  const game = result && "breakdown" in result ? (result as GameAnswerResult) : null;
+  const shownPoints = game ? game.total_points : result?.points;
   const eliminated = new Set(hints.flatMap((h) => h.eliminate ?? []));
   const penalty = Math.min(hints.length * 0.25, 0.75);
   const available = Math.round(q.points * (1 - penalty));
@@ -154,7 +182,7 @@ export default function QuestionCard({ q, index, total, userId, onAnswered, onNe
         <span className="text-paper-3">·</span>
         <span className="text-paper-2">{q.category_label}</span>
         <span className={`rounded-full border px-2 py-0.5 uppercase tracking-wider text-[0.65rem] ${LEVEL_TONE[q.difficulty]}`}>{q.difficulty}</span>
-        <span className="ml-auto tabular text-brass">{result ? `${result.points} pts` : `${available} pts`}</span>
+        <span className="ml-auto tabular text-brass">{result ? `${shownPoints} pts` : `${available} pts`}</span>
       </div>
 
       <h2 className="font-display text-2xl sm:text-3xl font-light leading-snug">{q.prompt}</h2>
@@ -238,8 +266,12 @@ export default function QuestionCard({ q, index, total, userId, onAnswered, onNe
         <section className="mt-8 border-t border-line pt-6 rise" aria-live="polite">
           <p className={`font-display text-2xl ${result.correct ? "text-ok" : result.credit > 0 ? "text-warn" : "text-bad"}`}>
             {result.correct ? "Correct" : result.credit > 0 ? `Partly right (${Math.round(result.credit * 100)}%)` : "Not quite"}
-            <span className="text-paper-3 text-base font-sans tabular"> · {result.points} points</span>
+            <span className="text-paper-3 text-base font-sans tabular"> · {shownPoints} points</span>
           </p>
+          {game && Object.keys(game.breakdown).length > 1 && (
+            <p className="mt-1 text-xs text-paper-3"><BreakdownLine parts={game.breakdown} /></p>
+          )}
+          {game && game.streak >= 2 && <p className="mt-1 text-xs text-brass">{game.streak} in a row</p>}
           {!result.correct && q.question_type !== "ordering" && q.question_type !== "matching" && (
             <p className="mt-2 text-sm">Answer: <span className="text-paper">{result.correct_text}</span></p>
           )}

@@ -4,12 +4,14 @@ import { usePlayer } from "./lib/player";
 import CollectionPage from "./pages/CollectionPage";
 import DashboardPage from "./pages/DashboardPage";
 import FilmPage from "./pages/FilmPage";
+import GameResultsPage from "./pages/GameResultsPage";
 import ImportPage from "./pages/ImportPage";
 import PersonPage from "./pages/PersonPage";
 import PlayPage from "./pages/PlayPage";
 import QuestionBankPage from "./pages/QuestionBankPage";
 import PlayersPage from "./pages/PlayersPage";
 import ReviewMatchesPage from "./pages/ReviewMatchesPage";
+import StatsPage from "./pages/StatsPage";
 
 export default function App() {
   const { playerId } = usePlayer();
@@ -27,6 +29,10 @@ export default function App() {
             <Route path="/films/:filmId" element={<FilmPage />} />
             <Route path="/people/:personId" element={<PersonPage />} />
             <Route path="/play" element={<PlayPage />} />
+            <Route path="/play/:gameId" element={<PlayPage />} />
+            <Route path="/games/:gameId" element={<GameResultsPage />} />
+            <Route path="/stats" element={<StatsPage />} />
+            <Route path="/stats/:tab" element={<StatsPage />} />
             <Route path="/questions" element={<QuestionBankPage />} />
             <Route path="/review" element={<ReviewMatchesPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

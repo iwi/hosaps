@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import ai, films, imports, metadata, questions, users
+from app.api import ai, films, games, imports, metadata, questions, users
 from app.api.deps import AppState
 from app.config import Settings, get_settings
 from app.db import Database
@@ -86,6 +86,7 @@ def create_app(settings: Settings | None = None, provider_factory=None, facts_fa
     app.include_router(metadata.router)
     app.include_router(questions.router)
     app.include_router(ai.router)
+    app.include_router(games.router)
     return app
 
 

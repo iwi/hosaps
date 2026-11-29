@@ -131,8 +131,21 @@ questions ─┬─ question_films ── films
 
 AI questions use evidence `{"kind": "text", "film_id": 12, "value": "<text hash>"}`, which holds only while that exact text is stored.
 
+## Schema (Phase 4: solo games)
+
+Migration `0006_games.sql`.
+
+| Table | Purpose | Key |
+|---|---|---|
+| `games` | One per game: player, mode (`solo`), the setup chosen (`config` JSON: categories, difficulty, film filters, bonuses), the scoring rules in force (`scoring` JSON), question count, base points available, status (`active`, `finished`, `abandoned`), start and finish times | `id` |
+| `game_questions` | The questions fixed when the game started, in order, with the difficulty the player saw and its base points | (`game_id`, `position`) |
+| `game_answers` | Links each answer (`question_attempts` row) to its game position, with the response time, the streak before it and its total points including bonuses | (`game_id`, `position`) |
+| `scoring_events` | Every component of every game score: `base`, `hint_penalty`, `speed`, `streak`, `no_hint` | `id` |
+
+Statistics and history are computed from `question_attempts`, `game_answers` and `games`; there are no aggregate tables to keep in step.
+
 ### Coming in later phases
 
 These tables follow the specification's entity list:
-- **Phases 4–5 (games):** `games`, `game_players`, `game_questions`, `player_answers`, `game_events` (append-only), `multiplayer_rooms`.
+- **Phase 5 (multiplayer):** `game_players`, `game_events` (append-only), `multiplayer_rooms`, building on the Phase 4 game tables.
 - **Phase 6:** `player_statistics`, `achievements`, `player_achievements`.

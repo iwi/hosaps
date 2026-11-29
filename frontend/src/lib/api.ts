@@ -156,11 +156,99 @@ export interface AnswerResult {
   detail: Record<string, unknown>; confidence: number; times_used: number; times_correct: number;
 }
 
+// --- Phase 4: games, statistics, history -------------------------------------------
+
+export type ScoreKind = "base" | "hint_penalty" | "speed" | "streak" | "no_hint";
+export type Breakdown = Partial<Record<ScoreKind, number>>;
+
+export interface FilmFilter {
+  year_from?: number | null; year_to?: number | null; genres?: string[];
+  rating_min?: number | null; rating_max?: number | null; liked_only?: boolean; film_ids?: number[];
+}
+
+export interface GameSetup {
+  categories?: string[]; difficulty?: Difficulty | null; category_difficulty?: Record<string, Difficulty>;
+  films?: FilmFilter;
+}
+
+export interface GameConfig extends GameSetup { count: number; bonuses: boolean; off_level: number }
+
+export interface ScoringRules {
+  base_points: Record<Difficulty, number>; hint_penalty: number; max_hint_penalty: number;
+  speed_bonus_max: number; speed_full_seconds: number; speed_zero_seconds: number;
+  streak_bonus_step: number; streak_bonus_max: number; no_hint_bonus: number;
+}
+
+export interface GameQuestion extends QuizQuestion {
+  result?: { correct: boolean; credit: number; points: number; breakdown: Breakdown };
+}
+
+export interface Game {
+  id: number; status: "active" | "finished" | "abandoned"; config: GameConfig; scoring: ScoringRules;
+  started_at: string; finished_at: string | null; questions: GameQuestion[];
+  position: number; max_points: number; score: number; streak: number;
+}
+
+export interface GameAnswerResult extends AnswerResult {
+  attempt_id: number; breakdown: Breakdown; total_points: number; streak: number; position: number; finished: boolean;
+}
+
+export interface GameRow {
+  id: number; status: string; question_count: number; max_points: number; started_at: string; finished_at: string | null;
+  score: number; answered: number; correct: number; accuracy: number; avg_response_ms: number | null; config: GameConfig;
+}
+
+export type ReviewedQuestion = QuizQuestion & Partial<AnswerResult> & {
+  position?: number; answered?: boolean; response?: QuizResponse; response_ms?: number | null; breakdown?: Breakdown;
+};
+
+export interface GameSummary {
+  game: Omit<GameRow, "config">; config: GameConfig; scoring: ScoringRules; by_kind: Breakdown;
+  categories: { category: string; label: string; answered: number; correct: number }[];
+  questions: ReviewedQuestion[];
+  comparison: null | {
+    games: number; best_score: number; average_score: number; average_accuracy: number; rank: number;
+    personal_best: boolean; previous: { id: number; score: number; accuracy: number } | null; same_length_best: number | null;
+  };
+}
+
+export interface FilterOptions {
+  year_min: number | null; year_max: number | null; rated_films: number; genres: { name: string; films: number }[];
+}
+
+export interface Accuracy { answered: number; accuracy: number }
+export interface PersonStat { id: number; name: string; profile_path: string | null; answered: number; correct: number; accuracy?: number }
+
+export interface PlayerStats {
+  answered: number; correct: number; accuracy: number | null; distinct_questions: number; films_asked_about: number;
+  first_answer: string | null; last_answer: string | null;
+  games: { played: number; total_points: number; best_score: number | null; average_score: number | null };
+  avg_response_ms: number | null; median_response_ms: number | null;
+  by_category: (Accuracy & { category: string; label: string; correct: number })[];
+  best_category: (Accuracy & { category: string; label: string }) | null;
+  weakest_category: (Accuracy & { category: string; label: string }) | null;
+  by_difficulty: (Accuracy & { difficulty: Difficulty })[];
+  by_decade: (Accuracy & { decade: number })[];
+  over_time: { id: number; finished_at: string; question_count: number; max_points: number; score: number; accuracy: number }[];
+  people: { actors: PersonStat[]; directors: PersonStat[] };
+  missed_films: { id: number; title: string; year: number | null; poster_path: string | null; answered: number; wrong: number }[];
+}
+
+export interface HistoryItem {
+  attempt_id: number; question_id: number; answered_at: string; is_correct: boolean; credit: number; difficulty: Difficulty;
+  hints_used: number; points: number; game_id: number | null; response_ms: number | null; prompt: string;
+  category: string; category_label: string; question_type: QuestionType; correct_text: string;
+}
+
+export type HistoryDetail = QuizQuestion & AnswerResult & {
+  attempt_id: number; answered_at: string; response: QuizResponse; game_id: number | null; response_ms: number | null;
+};
+
 export interface QuizConfig {
   categories: { id: string; label: string }[];
   question_types: QuestionType[];
   difficulties: Difficulty[];
-  scoring: { base_points: Record<Difficulty, number>; hint_penalty: number; max_hint_penalty: number };
+  scoring: ScoringRules;
 }
 
 export interface BankStats {
@@ -286,6 +374,26 @@ export const api = {
   aiStatus: (userId?: number) => request<AIStatus>(`/api/ai-questions/status${userId ? `?user_id=${userId}` : ""}`),
   runAI: (userId: number, films: number) =>
     request<{ started: boolean }>("/api/ai-questions/run", json({ user_id: userId, films })),
+  gameOptions: (userId: number) => request<FilterOptions>(`/api/users/${userId}/games/options`),
+  previewGame: (userId: number, body: GameSetup) =>
+    request<{ questions: number; films: number | null }>(`/api/users/${userId}/games/preview`, json(body)),
+  startGame: (userId: number, body: GameSetup & { count: number; bonuses: boolean }) =>
+    request<Game>(`/api/users/${userId}/games`, json(body)),
+  activeGame: (userId: number) => request<Game | null>(`/api/users/${userId}/games/active`),
+  games: (userId: number, limit = 50) => request<GameRow[]>(`/api/users/${userId}/games?limit=${limit}`),
+  game: (gameId: number) => request<Game>(`/api/games/${gameId}`),
+  answerInGame: (gameId: number, body: { user_id: number; position: number; response: QuizResponse; hints_used: number; response_ms: number }) =>
+    request<GameAnswerResult>(`/api/games/${gameId}/answer`, json(body)),
+  abandonGame: (gameId: number, userId: number) =>
+    request<{ abandoned: boolean }>(`/api/games/${gameId}/abandon`, json({ user_id: userId })),
+  gameSummary: (gameId: number) => request<GameSummary>(`/api/games/${gameId}/summary`),
+  stats: (userId: number) => request<PlayerStats>(`/api/users/${userId}/stats`),
+  history: (userId: number, params: { result?: string; category?: string; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") qs.set(k, String(v));
+    return request<{ total: number; items: HistoryItem[] }>(`/api/users/${userId}/history?${qs}`);
+  },
+  historyItem: (userId: number, attemptId: number) => request<HistoryDetail>(`/api/users/${userId}/history/${attemptId}`),
 };
 
 const IMAGE_BASE = "https://image.tmdb.org/t/p";

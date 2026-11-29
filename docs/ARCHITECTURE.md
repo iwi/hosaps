@@ -11,7 +11,8 @@
      metadata/     providers behind interfaces (TMDB, Wikidata), storage, background enrichment
      questions/    question templates, generation, verification, selection, answer checking
      ai/           AI plot questions: Wikipedia plot fetcher, Claude client, generate-and-check pipeline
-     game/         (Phase 4–5) game engine, scoring, rooms
+     games/        solo games: start, answer in order, resume, results compared with earlier games
+     stats/        personal statistics and answer history, computed in DuckDB from individual answers
      db/           DuckDB connection, migrations, backups
      ▼
  DuckDB file (data/hosaps.duckdb)
@@ -58,7 +59,9 @@
 - **Look-alike options** make questions harder without changing what is asked. Stills, posters, taglines, synopses, characters and plot keywords each also come in an `_alike` version one level harder, whose wrong films look like the right one. Films must match on animation and on black-and-white versus colour (either alone would give the answer away), then score on release year, shared country, language and genre. The version is only made when three films score high enough, and its explanation says what the options share. Expert still close-ups also use look-alike options when there are enough.
 - **Selection** prefers the requested difficulty, unseen questions, no film twice, a spread of categories, and at most a quarter of a quiz from any one template. Matching the level wins over variety: the template and film limits are relaxed before a level further away is used. The quiz response's `off_level` counts questions that still missed the requested level, and Play says so.
 - **Hints** are progressive and template-specific (initials, another film by the same person, the decade, a range, striking out two wrong options). Each costs 25% of the points, up to 75%.
-- **Scoring** (`questions/scoring.py`) is configurable: easy 100, medium 200, hard 300, expert 500, times partial credit, minus hint penalties. Speed and streak bonuses are defined for Phase 4 games.
+- **Scoring** (`questions/scoring.py`) is configurable: easy 100, medium 200, hard 300, expert 500, times partial credit, minus 25% per hint (at most 75%). In games, correct answers can also earn bonuses, as shares of the points before hints: up to +25% for speed (full within 5 seconds, nothing after 30), +10% per correct answer in a row before it (up to +50%), and +10% without hints. A game stores its scoring rules and every component of every score (`scoring_events`), so old results stay explainable when the rules change.
+- **Solo games** (`games/service.py`) fix their questions and each question's difficulty when they start, so a game can be paused and resumed, and its results replayed exactly. Answers must come in order; each one is also a normal question attempt, so statistics don't depend on games. A player has one game in progress; starting another abandons it. Film filters (release years, genres, rating range, liked only, hand-picked films) limit questions to ones whose films all pass. Results compare the score with the player's other finished games: best, average, rank, previous game and the best game of the same length.
+- **Statistics** (`stats/service.py`) are computed on request from individual answers: accuracy by category, difficulty and decade, response times, score over time, actors recognised (from the credits questions rest on), directors whose films the player knows, and films missed most.
 - **Runs automatically:** after metadata fetching finishes, and at startup, the bank is re-verified and new questions are written in the background. A first run over about 1,350 films writes around 46,000 questions in about 40 seconds; later runs take about 15 seconds.
 
 **AI plot questions are grounded and double-checked** (`ai/`). Questions about specific events need text, so they're written by Claude from each film's English Wikipedia "Plot" section (fetched through the film's Wikidata item, pinned to the exact revision, CC BY-SA 4.0 and credited with a link).
@@ -90,6 +93,7 @@ data/               DuckDB file and backups (git-ignored)
 - **Letterboxd sync is manual:** players re-upload a fresh export to update their history.
 - **Films not on TMDB can't be enriched:** some shorts and obscure works fall in this group. Players can skip them, and they'll be excluded from question generation.
 - **Metadata quality varies:** fame drives coverage. Classics have awards and technical facts; obscure films may have only TMDB credits. Wikidata facts without references score lower so later phases can prefer well-sourced facts.
-- **Practice quizzes aren't saved as games yet:** answers are recorded per question (for statistics and question performance), but games, results history and bonuses arrive in Phase 4.
+- **Response times come from the browser:** the speed bonus trusts the time the frontend measures. That's fine for solo play; multiplayer will time answers on the server.
+- **Achievements aren't built yet:** they're in Phase 6, and can be computed from the answers and games already stored.
 - **Story, quotes, trivia and soundtracks aren't in the database yet:** no reliable structured source covers them. They are planned for the Phase 6 AI questions, grounded in fetched source text.
 - **Docker isn't tested yet:** the app is Docker-compatible (one process plus a data volume), but Docker isn't installed on the development machine.

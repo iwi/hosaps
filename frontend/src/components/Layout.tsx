@@ -28,9 +28,10 @@ export default function Layout() {
             Hosaps
           </NavLink>
           {playerId !== null && (
-            <nav className="flex gap-3 sm:gap-6 overflow-x-auto min-w-0">
+            <nav className="flex gap-3 sm:gap-6 overflow-x-auto min-w-0 [scrollbar-width:none]">
               <NavLink to="/" end className={(s) => `${navClass(s)} hidden sm:block`}>Home</NavLink>
               <NavLink to="/play" className={navClass}>Play</NavLink>
+              <NavLink to="/stats" className={navClass}>Stats</NavLink>
               <NavLink to="/films" className={navClass}>Films</NavLink>
               <NavLink to="/questions" className={navClass}>Questions</NavLink>
               <NavLink to="/import" className={navClass}>Import</NavLink>

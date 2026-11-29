@@ -87,6 +87,23 @@ Response shapes by question type:
 | `matching` | `{"pairs": {"f0": "c", "f1": "a", …}}` | share of correct pairs |
 | `closest` | `{"value": 162}` | 1 within tolerance, then falling linearly to 0 |
 
+## Solo games, statistics and history
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/users/{id}/games/options` | What the film filters can offer: `genres` (with film counts), `year_min`, `year_max`, `rated_films` |
+| POST | `/api/users/{id}/games/preview` | Body: `categories`, `difficulty`, `category_difficulty`, `films` (filter). Returns how many `questions` and `films` the setup draws from |
+| POST | `/api/users/{id}/games` | Start a game (abandoning any in progress). Body as preview, plus `count` (1–50), `types`, `bonuses` (default true), `seed`. `films` takes `year_from`, `year_to`, `genres` (any of), `rating_min`, `rating_max`, `liked_only`, `film_ids`. Returns the game; 409 if nothing matches |
+| GET | `/api/users/{id}/games/active` | The game in progress, or null |
+| GET | `/api/users/{id}/games?limit=50` | Finished games, newest first, with score, correct answers, accuracy and average response time |
+| GET | `/api/games/{id}` | The game: setup, scoring rules, questions (results for answered ones, never answers to the rest), `position`, `score`, `streak` |
+| POST | `/api/games/{id}/answer` | `{"user_id": 1, "position": 0, "response": {...}, "hints_used": 0, "response_ms": 4200}`. Answers must come in order (409 otherwise, or once the game is over). Returns the reveal plus `breakdown` (base, hint_penalty, speed, streak, no_hint), `total_points`, `streak` and `finished` |
+| POST | `/api/games/{id}/abandon` | `{"user_id": 1}` |
+| GET | `/api/games/{id}/summary` | Results: totals, points by component, accuracy by category, every question with the player's answer, the reveal and its score, and `comparison` with the player's other finished games (best, average, rank, previous, best of the same length) |
+| GET | `/api/users/{id}/stats` | Totals, accuracy by category, difficulty and decade, best and weakest category (from 5 answers), response times, score over time, actors recognised, directors known best, films missed most |
+| GET | `/api/users/{id}/history?result=correct\|wrong&category=&limit=50&offset=0` | Every answer, newest first, with the question, correct answer, points and game |
+| GET | `/api/users/{id}/history/{attempt_id}` | One past answer: the question as shown, the player's response and the full reveal |
+
 ## AI plot questions
 
 | Method | Path | |
