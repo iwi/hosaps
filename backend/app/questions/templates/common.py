@@ -61,3 +61,11 @@ def finish(d: QuestionDraft) -> QuestionDraft:
             clean.append(x)
     d.distractors = clean
     return d
+
+
+def alike_note(ctx, fid: int, distractors: list[int], alike: bool) -> str:
+    """For look-alike questions, say what the options had in common."""
+    if not alike:
+        return ""
+    shared = ctx.shared_traits([fid, *distractors])
+    return f" The options were chosen to look alike{': all ' + shared if shared else ''}."

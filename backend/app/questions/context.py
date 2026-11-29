@@ -39,6 +39,12 @@ def clean_character(character: str | None) -> str | None:
     return c
 
 
+def _with_article(country: str) -> str:
+    """'the United States', 'the Netherlands'; 'France' stays as it is."""
+    plural_or_union = ("United ", "Republic", "Kingdom", "Union", "Netherlands", "Philippines", "Islands")
+    return f"the {country}" if any(w in country for w in plural_or_union) else country
+
+
 @dataclass
 class Film:
     id: int
@@ -230,6 +236,84 @@ class GenerationContext:
             if len(out) == k:
                 break
         return out
+
+    # --- look-alike options ----------------------------------------------------
+
+    def traits(self, film_id: int) -> dict:
+        """What makes films look alike in a list of options: era, animation, colour, country, language, genre."""
+        key = ("traits", film_id)
+        if key not in self._cache:
+            genres = {f.value_text for f in self.fact_values(film_id, "genre")}
+            colours = {f.value_text for f in self.fact_values(film_id, "color")}
+            self._cache[key] = {
+                "year": self.films[film_id].year,
+                "animated": "Animation" in genres,
+                "bw": True if colours == {"black-and-white"} else False if colours == {"color"} else None,
+                "countries": {f.value_text for f in self.fact_values(film_id, "country")},
+                "languages": {f.value_text for f in self.fact_values(film_id, "language")},
+                "genres": genres - {"Animation"},
+            }
+        return self._cache[key]
+
+    def similarity(self, a: int, b: int) -> float | None:
+        """How alike two films look as quiz options; None if one alone gives itself away
+        (animated vs live action, black-and-white vs colour)."""
+        ta, tb = self.traits(a), self.traits(b)
+        if ta["animated"] != tb["animated"]:
+            return None
+        if ta["bw"] is not None and tb["bw"] is not None and ta["bw"] != tb["bw"]:
+            return None
+        score = 0.0
+        if ta["year"] and tb["year"]:
+            gap = abs(ta["year"] - tb["year"])
+            score += 3 if gap <= 2 else 2 if gap <= 5 else 1 if gap <= 10 else -2 if gap > 25 else 0
+        if ta["bw"] and tb["bw"]:
+            score += 2  # rarer, so a stronger match than both being in colour
+        if ta["countries"] & tb["countries"]:
+            score += 2
+        if ta["languages"] & tb["languages"]:
+            score += 1
+        score += min(2, len(ta["genres"] & tb["genres"]))
+        return score
+
+    def lookalike_films(self, rng: random.Random, film_id: int, k: int = 3, *, avoid=lambda other: False,
+                        min_score: float = 5) -> list[int]:
+        """Up to `k` other films that look as much like this one as possible, or [] if too few look alike."""
+        titles = {self.films[film_id].title.casefold()}
+        ids = self._cache.setdefault(("film_ids",), sorted(self.films))
+        scored = []
+        for fid in rng.sample(ids, min(len(ids), 800)):
+            if fid == film_id or avoid(fid):
+                continue
+            sim = self.similarity(film_id, fid)
+            if sim is not None and sim >= min_score:
+                scored.append((sim, rng.random(), fid))
+        out = []
+        for _, _, fid in sorted(scored, reverse=True):
+            if self.films[fid].title.casefold() not in titles:
+                titles.add(self.films[fid].title.casefold())
+                out.append(fid)
+            if len(out) == k:
+                return out
+        return []
+
+    def shared_traits(self, film_ids: list[int]) -> str:
+        """What a set of options has in common, for the explanation: 'all black-and-white, from 1958–1962'."""
+        ts = [self.traits(f) for f in film_ids]
+        parts = []
+        years = [t["year"] for t in ts if t["year"]]
+        if len(years) == len(ts) and max(years) - min(years) <= 10:
+            parts.append(f"from {min(years)}–{max(years)}" if max(years) != min(years) else f"from {years[0]}")
+        if all(t["animated"] for t in ts):
+            parts.append("animated")
+        if all(t["bw"] for t in ts):
+            parts.append("black-and-white")
+        for field, label in (("countries", "from {}"), ("genres", "{}")):
+            common = set.intersection(*(t[field] for t in ts))
+            if common:
+                parts.append(label.format(" and ".join(_with_article(c) for c in sorted(common)[:2])) if field == "countries"
+                             else label.format(" ".join(sorted(common)[:2]).lower()) + " films")
+        return ", ".join(parts)
 
     def characters_of(self, film_id: int) -> set[str]:
         """Normalised names of every billed character in a film (for checking wrong options)."""

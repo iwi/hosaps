@@ -161,3 +161,27 @@ def test_image_questions_reach_hard_and_expert(db, user_id):
     quiz = service.build_quiz(db, user_id, count=5, categories=["images"], difficulty="expert", seed=1)
     assert quiz["questions"] and {x["difficulty"] for x in quiz["questions"]} <= {"hard", "expert"}
     assert quiz["off_level"] == sum(x["difficulty"] != "expert" for x in quiz["questions"])
+
+
+def test_lookalike_options(db, user_id):
+    import random
+
+    from app.questions.context import GenerationContext
+
+    ids = build(db, user_id)
+    soviet = [ids["Stalker"], ids["Solaris"], ids["Mirror"]]
+    for fid in soviet + [ids["Ran"]]:
+        persist_wikidata_facts(db, fid, [Fact("color", value_text="color", confidence=0.85),
+                                         Fact("country", value_text="Japan" if fid == ids["Ran"] else "Soviet Union"),
+                                         Fact("genre", value_text="Drama")])
+    persist_wikidata_facts(db, ids["Persona"], [Fact("color", value_text="black-and-white", confidence=0.85),
+                                                 Fact("genre", value_text="Drama")])
+    ctx = GenerationContext.load(db)
+    # Colour against black-and-white gives itself away, so it never counts as a look-alike.
+    assert ctx.similarity(ids["Stalker"], ids["Persona"]) is None
+    # Same country, close in time and same genre beats a film from elsewhere.
+    assert ctx.similarity(ids["Stalker"], ids["Mirror"]) > ctx.similarity(ids["Stalker"], ids["Ran"])
+    picked = ctx.lookalike_films(random.Random(1), ids["Stalker"], k=2, min_score=4)
+    assert set(picked) == {ids["Solaris"], ids["Mirror"]}
+    assert ctx.lookalike_films(random.Random(1), ids["Stalker"], k=3, min_score=4) == []  # too few: no question
+    assert ctx.shared_traits(soviet) == "from 1972–1979, from the Soviet Union, drama films"

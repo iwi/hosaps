@@ -6,7 +6,7 @@ from __future__ import annotations
 from app.questions.context import FactRow, GenerationContext, clean_character
 from app.questions.models import Evidence, QuestionDraft, SourceRef, harder
 from app.questions.templates.common import (
-    choice_options, eliminate_hint, finish, initials, letters_hint, rng_for, text_hints,
+    alike_note, choice_options, eliminate_hint, finish, initials, letters_hint, rng_for, text_hints,
 )
 from app.questions.text import normalise, surname, unique_surnames
 
@@ -420,37 +420,50 @@ def tagline(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
     title_words = {w for w in normalise(film.title).split() if len(w) > 3}
     if title_words & set(normalise(f.value_text).split()):
         return []  # the tagline names the film
-    key = f"tagline:{fid}"
-    rng = rng_for(key)
-    distractors = ctx.distractor_films(rng, fid)
-    if len(distractors) < 3:
-        return []
+    out = []
+    for alike in (False, True):
+        key = f"tagline{'_alike' if alike else ''}:{fid}"
+        rng = rng_for(key)
+        distractors = ctx.lookalike_films(rng, fid) if alike else ctx.distractor_films(rng, fid)
+        if len(distractors) < 3:
+            continue
+        out.append(_tagline_draft(ctx, fid, f, key, rng, distractors, alike))
+    return out
+
+
+def _tagline_draft(ctx, fid, f, key, rng, distractors, alike) -> QuestionDraft:
+    film = ctx.films[fid]
     labels = [ctx.films[d].label for d in distractors]
     options, correct = choice_options(rng, film.label, labels)
-    return [finish(QuestionDraft(
-        dedupe_key=key, template="tagline", category="production", question_type="multiple_choice",
-        difficulty="hard", prompt=f"Which film was promoted with the tagline “{f.value_text}”?",
+    return finish(QuestionDraft(
+        dedupe_key=key, template="tagline_alike" if alike else "tagline", category="production",
+        question_type="multiple_choice", difficulty="expert" if alike else "hard",
+        prompt=f"Which film was promoted with the tagline “{f.value_text}”?",
         payload={"options": options}, answer={"option": correct},
-        explanation=f"“{f.value_text}” is the tagline of {film.label}.", film_ids=[fid],
+        explanation=f"“{f.value_text}” is the tagline of {film.label}." + alike_note(ctx, fid, distractors, alike),
+        film_ids=[fid],
         evidence=[Evidence("fact", fid, fact_type="tagline", value=f.value_text)],
         sources=[ctx.fact_source(fid, f, "Tagline")], confidence=f.confidence, correct_text=film.label,
         distractors=labels, hints=text_hints([eliminate_hint(rng, options, correct)]),
-    ))]
+    ))
 
 
 def image_questions(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
     film = ctx.films[fid]
     out = []
     stills, posters = ctx.stills.get(fid, []), ctx.textless_posters.get(fid, [])
-    # (template, image, level, prompt, zoom): harder variants show a close-up of a different image.
+    # (template, image, level, prompt, zoom, look-alike options): harder variants show a close-up of a
+    # different image, or offer wrong films that look like the right one (same era, country, colour…).
     variants = [
-        ("still", stills[:1], "medium", "Which film is this still from?", None),
-        ("poster", posters[:1], "easy", "Which film is this poster for?", None),
-        ("still_detail", stills[1:2], "hard", "Which film is this close-up from?", 2.2),
-        ("still_close", stills[2:3], "expert", "Which film is this close-up from?", 3.0),
-        ("poster_detail", posters[1:2] or posters[:1], "hard", "Which film's poster is this detail from?", 2.5),
+        ("still", stills[:1], "medium", "Which film is this still from?", None, False),
+        ("still_alike", stills[:1], "hard", "Which film is this still from?", None, True),
+        ("poster", posters[:1], "easy", "Which film is this poster for?", None, False),
+        ("poster_alike", posters[:1], "medium", "Which film is this poster for?", None, True),
+        ("still_detail", stills[1:2], "hard", "Which film is this close-up from?", 2.2, False),
+        ("still_close", stills[2:3], "expert", "Which film is this close-up from?", 3.0, True),
+        ("poster_detail", posters[1:2] or posters[:1], "hard", "Which film's poster is this detail from?", 2.5, False),
     ]
-    for kind, paths, level, prompt, zoom in variants:
+    for kind, paths, level, prompt, zoom, alike in variants:
         if not paths:
             continue
         key = f"{kind}:{fid}"
@@ -460,7 +473,13 @@ def image_questions(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
         if zoom:
             # Stay near the middle, where the subject usually is, so the close-up stays answerable.
             image["crop"] = {"x": round(rng.uniform(0.3, 0.7), 2), "y": round(rng.uniform(0.3, 0.7), 2), "zoom": zoom}
-        distractors = ctx.distractor_films(rng, fid)
+        distractors = ctx.lookalike_films(rng, fid) if alike else []
+        if zoom and not distractors:
+            alike = False  # a close-up is hard enough with ordinary options
+        if not alike:
+            distractors = ctx.distractor_films(rng, fid)
+        elif not distractors:
+            continue
         if len(distractors) < 3:
             continue
         labels = [ctx.films[d].label for d in distractors]
@@ -470,7 +489,8 @@ def image_questions(ctx: GenerationContext, fid: int) -> list[QuestionDraft]:
             dedupe_key=key, template=kind, category="images", question_type="image", difficulty=level,
             prompt=prompt, payload={"image": image, "options": options},
             answer={"option": correct},
-            explanation=f"This {'still' if is_still else 'poster'}{' detail' if zoom else ''} is from {film.label}.",
+            explanation=f"This {'still' if is_still else 'poster'}{' detail' if zoom else ''} is from {film.label}."
+            + alike_note(ctx, fid, distractors, alike),
             film_ids=[fid],
             evidence=[Evidence("film", fid, field="image", value=paths[0])],
             sources=[SourceRef("tmdb", f"Images of {film.label} on TMDB", f"{film.tmdb_url}/images/{'backdrops' if is_still else 'posters'}" if film.tmdb_url else None)],
